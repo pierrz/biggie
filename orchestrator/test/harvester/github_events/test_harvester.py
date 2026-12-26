@@ -2,9 +2,9 @@
 Harvester tests for the Github events section
 """
 
-import pandas as pd
 import pytest
 from config import harvester_config
+from src.harvester.commons import asyncio_operations
 from src.harvester.commons.asyncio_operations import download_github_events
 from src.harvester.github_events.auth_parameters import github_params
 from src.harvester.github_events.github_events_urls import get_events_urls
@@ -39,27 +39,30 @@ async def test_asyncio_download_github_events_unfiltered_records():
 
 
 @pytest.mark.asyncio
-async def test_asyncio_download_github_events_filtered_df():
+async def test_asyncio_download_github_events_filtered_df(monkeypatch):
     """
-    Tests the asyncio loop download function
+    Tests that only the configured event types are kept.
+    It runs on a fixed page: which types a live page holds changes from one minute to the next.
     :return: does its thing
-    :return:
     """
 
-    event_urls = await get_events_urls()
+    types = [
+        "PushEvent",
+        "IssuesEvent",
+        "CreateEvent",
+        "PullRequestEvent",
+        "WatchEvent",
+    ]
+    page = [{"id": str(index), "type": value} for index, value in enumerate(types)]
+
+    async def get_fixed_page(**kwargs):  # pylint: disable=W0613
+        return page
+
+    monkeypatch.setattr(asyncio_operations, "get_url", get_fixed_page)
+
     df_list = await download_github_events(
-        event_urls, output="df", auth=github_params, mode="json"
+        ["page-1", "page-2"], output="df", mode="json"
     )
-    grouped_series = pd.concat(df_list).groupby(["type"]).size()
 
-    try:
-        columns = sorted(grouped_series.index.to_list())
-        assert columns == harvester_config.EVENTS
-    # sometimes 1 event type is missing from the tested batch, hence test each type individually
-    except AssertionError:
-        for event in columns:
-            assert event in harvester_config.EVENTS
-
-    # there should always be at least 1 entry from the required events
-    valid_data_check = grouped_series.gt(0).any()
-    assert valid_data_check
+    kept = [df["type"].to_list() for df in df_list]
+    assert kept == [["IssuesEvent", "PullRequestEvent", "WatchEvent"]] * 2

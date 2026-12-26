@@ -1,11 +1,14 @@
 # CI setup, building the main images and running the tests against them
+#  - A pull request builds and tests, and pushes nothing. A push to main also publishes both images,
+#    tagged with the commit SHA only: no ':latest' or version tag, so a new commit replaces no older image.
+#  - No repository secret is needed: the database credentials are made up for each run.
 #  - Can be self-hosted for debugging purposes
-#  - TODO: fix the Github action about PR comments from coverage report (very end of this file)
+#  - TODO: fix the Github action about PR comments from coverage report (very end of the test job)
 
 name: CI pipeline
 
 on:
-  workflow_dispatch:      # manual trigger
+  workflow_dispatch:      # manual trigger, builds and tests only
   pull_request:
     branches:
       - main
@@ -13,109 +16,97 @@ on:
   push:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
-  RELEASE: 0.5.8                # /!\ increase this to avoid overwriting older image
 
 jobs:
-
-  build-and-push-api:
-
-    name: API - build/push image
-    runs-on: ubuntu-latest
-    # runs-on: self-hosted
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4.2.2
-
-      - name: Run 'build-push' local action
-        uses: ./.github/actions/build-push
-        with:
-          name: API
-          src: api
-          registry: ${{ env.REGISTRY }}
-          actor: ${{ github.actor }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          image: pierrz/biggie_api_img
-          tag: ${{ env.RELEASE }}
-          labels: ${{ steps.meta.outputs.labels }}
-
-  build-and-push-orchestrator:
-
-    name: Orchestrator - build/push image
-    runs-on: ubuntu-latest
-    # runs-on: self-hosted
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4.2.2
-
-      - name: Run 'build-push' local action
-        uses: ./.github/actions/build-push
-        with:
-          name: Orchestrator
-          src: orchestrator
-          registry: ${{ env.REGISTRY }}
-          actor: ${{ github.actor }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          image: pierrz/biggie_orchestrator_img
-          tag: ${{ env.RELEASE }}
-          labels: ${{ steps.meta.outputs.labels }}
 
   test:
 
     name: Tests
-    needs: [build-and-push-api, build-and-push-orchestrator]
     runs-on: ubuntu-latest
     # runs-on: self-hosted
-    permissions:
-      packages: write
-      # specific to py-cov-action/python-coverage-comment-action (WIP)
-      pull-requests: write
-      contents: write
+    # py-cov-action/python-coverage-comment-action (WIP) will need 'pull-requests: write' and 'contents: write'
 
     env:
 
       NETWORK: ci_network
       SPARK_MASTER_URL: "spark://spark-master:7077"
+      API_IMAGE: biggie_api_img:ci
+      ORCHESTRATOR_IMAGE: biggie_orchestrator_img:ci
+
+      # throwaway settings of the test containers (the passwords are generated in a step below)
+      DB_NAME: biggie_ci
       POSTGRESDB_HOST: "biggie_postgres:5432"
-      MONGODB_URI: "mongodb://${{ secrets.MONGO_USERNAME }}:${{ secrets.MONGO_PASSWORD }}@biggie_mongo:27017/?authSource=${{ secrets.DB_NAME }}"
+      POSTGRES_DB: biggie_admin
+      POSTGRES_USER: biggie_admin
+      POSTGRES_APP_USER: biggie_app
+      MONGO_INITDB_ROOT_USERNAME: biggie_root
+      MONGO_USERNAME: biggie_app
+      ME_CONFIG_MONGODB_ADMINUSERNAME: biggie_express
+      API_PORT: "8000"
+      DOCKER_SUBNET_BASE: "172.39.0"                  # only used by the API to build its CORS origins
+      CELERY_BROKER_URL: "amqp://rabbitmq:5672/"      # the tests call the tasks directly: no broker runs
+      CELERY_RESULT_BACKEND: "rpc://"
 
     steps:
 
     - name: Checkout repository
-      uses: actions/checkout@v4.2.2
+      uses: actions/checkout@v4
 
-    - name: Log in to the Container registry
-      uses: docker/login-action@v3.3.0
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build the API image (not pushed)
+      uses: docker/build-push-action@v6
       with:
-        registry: ${{ env.REGISTRY }}
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        context: .
+        file: api/Dockerfile
+        push: false
+        load: true
+        tags: ${{ env.API_IMAGE }}
+        cache-from: type=gha,scope=api
+        cache-to: type=gha,scope=api,mode=max,ignore-error=true
+
+    - name: Build the orchestrator image (not pushed)
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: orchestrator/Dockerfile
+        push: false
+        load: true
+        tags: ${{ env.ORCHESTRATOR_IMAGE }}
+        cache-from: type=gha,scope=orchestrator
+        cache-to: type=gha,scope=orchestrator,mode=max,ignore-error=true
+
+    - name: Generate throwaway credentials
+      run: |
+        for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD MONGO_INITDB_ROOT_PASSWORD ME_CONFIG_MONGODB_ADMINPASSWORD; do
+          echo "${name}=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+        done
+        mongo_password="$(openssl rand -hex 16)"
+        echo "MONGO_PASSWORD=${mongo_password}" >> "$GITHUB_ENV"
+        echo "MONGODB_URI=mongodb://${MONGO_USERNAME}:${mongo_password}@biggie_mongo:27017/?authSource=${DB_NAME}" >> "$GITHUB_ENV"
 
     - name: Create network
-      run: docker network create -d bridge ${{ env.NETWORK }}
+      run: docker network create -d bridge "$NETWORK"
 
     - name: Create Mongo container
       run: |
         docker build db/mongo --tag biggie_mongo:latest
         chmod +x ./db/mongo/mongo-init.sh
         docker run -d --name biggie_mongo \
-          --env DB_NAME=${{ secrets.DB_NAME }} \
-          --env MONGO_INITDB_ROOT_USERNAME=${{ secrets.MONGO_INITDB_ROOT_USERNAME }} \
-          --env MONGO_INITDB_ROOT_PASSWORD=${{ secrets.MONGO_INITDB_ROOT_PASSWORD }} \
-          --env MONGO_USERNAME=${{ secrets.MONGO_USERNAME }} \
-          --env MONGO_PASSWORD=${{ secrets.MONGO_PASSWORD }} \
-          --env ME_CONFIG_MONGODB_ADMINUSERNAME=${{ secrets.ME_CONFIG_MONGODB_ADMINUSERNAME }} \
-          --env ME_CONFIG_MONGODB_ADMINPASSWORD=${{ secrets.ME_CONFIG_MONGODB_ADMINPASSWORD }} \
-          --network=${{ env.NETWORK }} \
+          --env DB_NAME \
+          --env MONGO_INITDB_ROOT_USERNAME \
+          --env MONGO_INITDB_ROOT_PASSWORD \
+          --env MONGO_USERNAME \
+          --env MONGO_PASSWORD \
+          --env ME_CONFIG_MONGODB_ADMINUSERNAME \
+          --env ME_CONFIG_MONGODB_ADMINPASSWORD \
+          --network="$NETWORK" \
           --volume ./db/mongo/mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh \
           --volume ./db/mongo/mongod.conf:/etc/mongod.conf \
           biggie_mongo:latest
@@ -125,13 +116,13 @@ jobs:
         docker build db/postgres --tag biggie_postgres:latest
         chmod +x ./db/postgres/init-postgres.sh
         docker run -d --name biggie_postgres \
-          --env DB_NAME=${{ secrets.DB_NAME }} \
-          --env POSTGRES_DB=${{ secrets.POSTGRES_DB }} \
-          --env POSTGRES_USER=${{ secrets.POSTGRES_USER }} \
-          --env POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }} \
-          --env POSTGRES_APP_USER=${{ secrets.POSTGRES_APP_USER }} \
-          --env POSTGRES_APP_PASSWORD=${{ secrets.POSTGRES_APP_PASSWORD }} \
-          --network=${{ env.NETWORK }} \
+          --env DB_NAME \
+          --env POSTGRES_DB \
+          --env POSTGRES_USER \
+          --env POSTGRES_PASSWORD \
+          --env POSTGRES_APP_USER \
+          --env POSTGRES_APP_PASSWORD \
+          --network="$NETWORK" \
           --volume ./db/postgres/init-postgres.sh:/docker-entrypoint-initdb.d/init-postgres.sh \
           biggie_postgres:latest
 
@@ -142,18 +133,18 @@ jobs:
         docker run -d --name biggie_spark-master \
           --env SPARK_MODE=master \
           --publish 7077:7077 \
-          --network=${{ env.NETWORK }} \
+          --network="$NETWORK" \
           --network-alias spark-master \
           biggie_spark:latest \
         && docker run -d --name biggie_spark-worker-1 \
           --env SPARK_MODE=worker \
-          --env SPARK_MASTER_URL=${{ env.SPARK_MASTER_URL }} \
-          --network=${{ env.NETWORK }} \
+          --env SPARK_MASTER_URL \
+          --network="$NETWORK" \
           biggie_spark:latest \
         && docker run -d --name biggie_spark-worker-2 \
           --env SPARK_MODE=worker \
-          --env SPARK_MASTER_URL=${{ env.SPARK_MASTER_URL }} \
-          --network=${{ env.NETWORK }} \
+          --env SPARK_MASTER_URL \
+          --network="$NETWORK" \
           biggie_spark:latest
 
     # This can be useful to check the DBs after changes in the init scripts or authentication methods
@@ -167,47 +158,48 @@ jobs:
     - name: API tests
       run: |
         docker run --name biggie_api-test \
-          --env DOCKER_SUBNET_BASE=${{ secrets.DOCKER_SUBNET_BASE }} \
-          --env API_PORT=${{ secrets.API_PORT }} \
-          --env MONGODB_URI=${{ env.MONGODB_URI }} \
-          --env DB_NAME=${{ secrets.DB_NAME }} \
-          --env POSTGRESDB_HOST=${{ env.POSTGRESDB_HOST }} \
-          --env POSTGRES_APP_USER=${{ secrets.POSTGRES_APP_USER }} \
-          --env POSTGRES_APP_PASSWORD=${{ secrets.POSTGRES_APP_PASSWORD }} \
-          --env POSTGRES_APP_PASSWORD=${{ secrets.POSTGRES_APP_PASSWORD }} \
-          --network=${{ env.NETWORK }} \
-          --volume ${{ secrets.DATA_DIR }}:/opt/data \
-          ghcr.io/pierrz/biggie_api_img:latest \
+          --env DOCKER_SUBNET_BASE \
+          --env API_PORT \
+          --env MONGODB_URI \
+          --env DB_NAME \
+          --env POSTGRESDB_HOST \
+          --env POSTGRES_APP_USER \
+          --env POSTGRES_APP_PASSWORD \
+          --network="$NETWORK" \
+          --volume "$GITHUB_WORKSPACE/data:/opt/data" \
+          "$API_IMAGE" \
           sh -c "uv sync --only-group test && \
           uv run pytest -vv --cov-config=pyproject.toml --cov=. --cov-report=html && \
           mkdir /opt/data/api_coverage && cp .coverage /opt/data/api_coverage/.coverage"
 
     - name: Orchestrator tests
+      env:
+        TOKEN_GITHUB_API: ${{ github.token }}       # the harvester tests read the public events API
       run: |
         docker run --name biggie_orchestrator-test \
-          --env CELERY_BROKER_URL=${{ secrets.CELERY_BROKER_URL }} \
-          --env CELERY_RESULT_BACKEND=${{ secrets.CELERY_RESULT_BACKEND }} \
-          --env MONGODB_URI=${{ env.MONGODB_URI }} \
-          --env DB_NAME=${{ secrets.DB_NAME }} \
-          --env POSTGRESDB_HOST=${{ env.POSTGRESDB_HOST }} \
-          --env POSTGRES_APP_USER=${{ secrets.POSTGRES_APP_USER }} \
-          --env POSTGRES_APP_PASSWORD=${{ secrets.POSTGRES_APP_PASSWORD }} \
-          --env TOKEN_GITHUB_API=${{ secrets.TOKEN_GITHUB_API }} \
+          --env CELERY_BROKER_URL \
+          --env CELERY_RESULT_BACKEND \
+          --env MONGODB_URI \
+          --env DB_NAME \
+          --env POSTGRESDB_HOST \
+          --env POSTGRES_APP_USER \
+          --env POSTGRES_APP_PASSWORD \
+          --env TOKEN_GITHUB_API \
           --env TEST_MODE="True" \
-          --network=${{ env.NETWORK }} \
-          --volume ${{ secrets.DATA_DIR }}:/opt/data \
-          ghcr.io/pierrz/biggie_orchestrator_img:latest \
+          --network="$NETWORK" \
+          --volume "$GITHUB_WORKSPACE/data:/opt/data" \
+          "$ORCHESTRATOR_IMAGE" \
           sh -c "uv sync --only-group test && \
           uv run pytest -vv --asyncio-mode=strict --cov-config=pyproject.toml --cov=. --cov-report=html && \
           mkdir /opt/data/orchestrator_coverage && cp .coverage /opt/data/orchestrator_coverage/.coverage"
 
     - name: Upload coverage reports
-      uses: actions/upload-artifact@v4.4.0
+      uses: actions/upload-artifact@v4
       with:
         name: html-coverage-report
         path: |
-          ${{ secrets.DATA_DIR }}/orchestrator_coverage_html_report
-          ${{ secrets.DATA_DIR }}/api_coverage_html_report
+          data/orchestrator_coverage_html_report
+          data/api_coverage_html_report
 
     # /!\ Step triggered only when the pipeline is running in the self-hosted runner /!\
     - name: Delete Docker elements in self-hosted runner
@@ -297,3 +289,62 @@ jobs:
       #   with:
       #     name: python-coverage-comment-action-api
       #     path: python-coverage-comment-action.txt
+
+  publish:
+
+    name: ${{ matrix.name }} - publish image
+    needs: test
+    # never from a pull request: only a push to main publishes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - name: API
+            src: api
+            image: pierrz/biggie_api_img
+          - name: Orchestrator
+            src: orchestrator
+            image: pierrz/biggie_orchestrator_img
+
+    steps:
+
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to the Container registry
+      uses: docker/login-action@v3
+      with:
+        registry: ${{ env.REGISTRY }}
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Extract metadata (labels) for Docker
+      id: meta
+      uses: docker/metadata-action@v5
+      with:
+        images: ${{ env.REGISTRY }}/${{ matrix.image }}
+
+    - name: Build and push Docker image
+      id: build
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: ${{ matrix.src }}/Dockerfile
+        push: true
+        tags: ${{ env.REGISTRY }}/${{ matrix.image }}:${{ github.sha }}
+        labels: ${{ steps.meta.outputs.labels }}
+        cache-from: type=gha,scope=${{ matrix.src }}    # the layers the tests just ran
+
+    - name: Show the pushed image digest in the job summary
+      env:
+        IMAGE: ${{ env.REGISTRY }}/${{ matrix.image }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+      run: |
+        echo "- \`${IMAGE}@${DIGEST}\` (tag \`${GITHUB_SHA}\`)" >> "$GITHUB_STEP_SUMMARY"
