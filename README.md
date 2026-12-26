@@ -30,7 +30,6 @@ The repository itself is based on the ['Papel' repository](https://github.com/pi
   - [Data acquisition with monitoring](#data-acquisition-with-monitoring)
   - [API container with monitoring](#api-container-with-monitoring)
   - [Acquisition, analytics/API and Jupyter containers with monitoring](#acquisition-analyticsapi-and-jupyter-containers-with-monitoring)
-- [Teleport and Terraform](#teleport-and-terraform)
 - [Nginx deployment](#nginx-deployment-only-exposing-the-api-jupyter-and-monitoring-containers)
 - [Local URLs](#local-urls)
 - [Default Ports](#default-ports)
@@ -49,8 +48,9 @@ You have to create the `.env` environment file and use/create a Github token for
 
 [wip] Eventually tweak the schedule parameter for the cleaning task (see **"Data streaming"** section below.).
 
-If you plan to use the same Github-actions CI file, you need to create the same secrets
-as in the `jobs > env` section in `.github/workflows/docker-ci.yaml` (see **line 31**).
+The [CI pipeline](.github/workflows/ci.yml) needs no repository secret: it makes up the database credentials
+for each run and uses the workflow's own token for the GitHub API. A pull request builds and tests, and pushes
+nothing. A push to `main` also publishes both images to GHCR, tagged with the commit SHA.
 
 **NB**:
 - For all files embedded with secrets, you'll find the `<file>.example` ready to adapt.
@@ -134,12 +134,6 @@ docker compose \
 
 <br>
 
-### Teleport and Terraform
-The repository includes a [Terraform configuration](/terraform/main.tf), currently tuned to work with [Scaleway](https://registry.terraform.io/providers/scaleway/scaleway/latest/docs).
-It prepares and checks the plan, then connects to the server via [Teleport](https://goteleport.com/docs/admin-guides/deploy-a-cluster/linux-demo/) (required to be installed and set up on the host machine) and deploy the repository with the secrets stored in Github Actions. This is all handled via the [**CD pipeline**](.github/workflows/cd.yml).
-
-<br>
-
 ### Nginx deployment (only exposing the API, Jupyter and monitoring containers)
 In this configuration, you need to have the necessary sub-domains setup on your domain provider side.
 You also need:
@@ -214,4 +208,4 @@ and either:
 
 ### Contribute
 You can always propose a PR based on a `TODO`, just don't forget to update the release version
-that you can find in [`ci.yaml`](.github/workflows/ci.yml#L18) and all `pyproject.toml` files.
+in all `pyproject.toml` files.
