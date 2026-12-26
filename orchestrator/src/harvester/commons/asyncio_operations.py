@@ -42,6 +42,7 @@ async def get_url(auth: Dict = None, **kwargs):
                 elif kwargs["mode"] in ["csv", "txt"]:
                     return await response.content.read()
                 elif kwargs["mode"] == "response":
+                    await response.read()  # the body is gone once the session closes
                     return response
 
             # TODO: check why that still throws something ...
