@@ -205,7 +205,7 @@ async def pr_average_delta(repo_name: str):
 
     deltas = results_df["created_at"].diff().dt.total_seconds()
     average_time = round(
-        deltas.drop(index=0).mean(), 3
+        deltas.iloc[1:].mean(), 3  # the oldest event has no interval
     )  # rounded to millisecond floats
 
     return EventAverageTime(pr_average_time_in_seconds=average_time)

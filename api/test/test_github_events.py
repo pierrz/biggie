@@ -171,11 +171,6 @@ def test_pr_average_delta_needs_two_pull_requests(client, stored_events):
     assert get(client, "pr_average_delta", repo_name=OTHER).status_code == 404
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="defect: the interval dropped is that of the first event stored, not of the oldest",
-)
 def test_pr_average_delta_ignores_the_storage_order(client, events_collection):
     # newest first, the order of the GitHub feed
     events_collection.insert_many([dict(document) for document in reversed(HELLO_PRS)])
