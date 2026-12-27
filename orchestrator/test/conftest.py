@@ -2,19 +2,43 @@
 conftest file for the Harvester package
 """
 
+import threading
 from pathlib import Path
+from test.local_server import LocalServer
 from typing import Dict
 
 import pytest
 from config import data_directories
+from src.harvester.commons import asyncio_operations
+from src.harvester.github_events import github_events_urls
 
 
-@pytest.fixture(scope="module")
-def dog_sample_urls():
-    return {
-        "test": "https://dog.ceo/api/breeds/image/random",
-        "result-url-prefix": "https://images.dog.ceo/breeds",
-    }
+@pytest.fixture
+def local_server():
+    """A web server on localhost, served from a thread so that async and sync tests can both call it."""
+    server = LocalServer()
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.fixture
+def github_feed(local_server, monkeypatch):
+    """The local server, in the place of api.github.com for the harvester."""
+    real_get_url = asyncio_operations.get_url
+
+    async def get_local_url(auth=None, **kwargs):
+        kwargs["url"] = kwargs["url"].replace(
+            "https://api.github.com", local_server.url
+        )
+        return await real_get_url(auth=auth, **kwargs)
+
+    monkeypatch.setattr(asyncio_operations, "get_url", get_local_url)
+    monkeypatch.setattr(github_events_urls, "get_url", get_local_url)
+    return local_server
 
 
 @pytest.fixture(scope="module")

@@ -18,18 +18,19 @@ from src.harvester.commons.asyncio_operations import (
 
 
 @pytest.mark.asyncio
-async def test_download_sample(dog_sample_urls):
+async def test_download_sample(local_server):
     """
-    Tests the download function onto a basic url
+    With mode="response" the body stays readable after the download, even when it arrives after the headers
     :return: does its thing
     """
 
-    response = await get_url(url=dog_sample_urls["test"], mode="response")
+    local_server.document = {"status": "success"}
+    local_server.body_delay = 0.2
+
+    response = await get_url(url=f"{local_server.url}/item", mode="response")
     async with response:
-        data = await response.json()
         assert response.status == 200
-        assert data["message"].startswith(dog_sample_urls["result-url-prefix"])
-        assert data["status"] == "success"
+        assert await response.json() == {"status": "success"}
 
 
 @pytest.mark.asyncio
@@ -68,24 +69,20 @@ async def test_asyncio_write_loop(json_array_dict, test_dir):
 
 
 @pytest.mark.asyncio
-async def test_asyncio_download_loop(dog_sample_urls):
+async def test_asyncio_download_loop(local_server):
     """
     Tests the asyncio loop download function
     :return: does its thing
-    :return:
     """
 
-    size = 3
-    test_urls = [dog_sample_urls["test"]] * size
+    local_server.document = {"status": "success"}
+    urls = [f"{local_server.url}/item/{index}" for index in range(3)]
 
-    # todo: retrieve only the response
-    results = await download_passthrough(test_urls, mode="json")
-    status = [part["status"] for part in results]
-    messages = [
-        part["message"].startswith(dog_sample_urls["result-url-prefix"])
-        for part in results
+    results = await download_passthrough(urls, mode="json")
+
+    assert results == [{"status": "success"}] * 3
+    assert sorted(path for path, _ in local_server.requests) == [
+        "/item/0",
+        "/item/1",
+        "/item/2",
     ]
-
-    assert len(results) == size
-    assert status == ["success"] * size
-    assert messages == [True] * size
