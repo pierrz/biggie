@@ -94,7 +94,7 @@ async def count_per_type_all(offset: str = "0"):
     """
     Return the total number of events grouped by the event type for a given offset.
     The offset determines how much time we want to look back
-    i.e. an offset of 10 means we count only the events which have been created in the last 10 minutes
+    i.e. an offset of 10 means we count only the events which have been created at least 10 minutes ago
     :param offset: offset in minutes
     :return: a json response
     """
@@ -141,7 +141,7 @@ async def count_per_type(repo_name: str, offset: str = "0"):
     """
     Return the total number of events grouped by the event type for a given offset.
     The offset determines how much time we want to look back
-    i.e. an offset of 10 means we count only the events which have been created in the last 10 minutes
+    i.e. an offset of 10 means we count only the events which have been created at least 10 minutes ago
     :param offset: offset in minutes
     :return: a json response
     """
