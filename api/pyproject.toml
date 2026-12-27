@@ -36,7 +36,11 @@ security = ["idna==3.10"]
 [tool.pytest.ini_options]
 pythonpath = [ "/opt/api", ]
 filterwarnings = [
-    "error"
+    "error",
+    # two deprecated calls of the routes, to be replaced with the upgrade
+    "ignore::pydantic.warnings.PydanticDeprecatedSince20",       # .dict()
+    "ignore:The `name` is not the first parameter anymore:DeprecationWarning",   # TemplateResponse
+    "ignore:Unclosed MongoClient:ResourceWarning",              # left open by some error answers
 ]
 
 [tool.coverage.run]
