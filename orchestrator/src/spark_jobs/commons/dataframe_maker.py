@@ -86,14 +86,9 @@ class MongoDataframeMaker(DataframeMaker):
         custom_preps=None,
         schema: StructType = None,
     ):
-        try:
-            super().__init__(table_or_collection, custom_preps, check_columns)
-            self.normalize_input_data(input_array)
-            self.prepare_spark_dataframes(schema)
-
-        except Exception as exception:
-            logger.error("Error while preparing the data for Spark ...")
-            logger.error(exception)
+        super().__init__(table_or_collection, custom_preps, check_columns)
+        self.normalize_input_data(input_array)
+        self.prepare_spark_dataframes(schema)
 
     def prepare_spark_dataframes(self, schema: StructType = None):
         """

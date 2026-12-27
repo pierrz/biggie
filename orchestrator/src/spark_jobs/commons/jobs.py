@@ -110,36 +110,27 @@ class ToMongoFromJson(SparkJobBase):
 
         if len(json_array) > 0:
             self.input_array = json_array
-            self.process_and_load_data()
-            if self.success_flag:
-                self.move_data()
+            self.process_and_load_data()  # raises when the data is not written
+            self.move_data()
         else:
             logger.info("No data to import.")
 
     def process_and_load_data(self):
-        try:
-            logger.info(f"{len(self.input_array)} rows available")
-            maker_parameters = {
-                "input_array": self.input_array,
-                "table_or_collection": self.table_or_collection,
-                "check_columns": self.check_columns,
-            }
+        logger.info(f"{len(self.input_array)} rows available")
+        maker_parameters = {
+            "input_array": self.input_array,
+            "table_or_collection": self.table_or_collection,
+            "check_columns": self.check_columns,
+        }
 
-            if self.schema is not None:
-                maker_parameters["schema"] = self.schema
-            if self.custom_preps is not None:
-                maker_parameters["custom_preps"] = self.custom_preps
+        if self.schema is not None:
+            maker_parameters["schema"] = self.schema
+        if self.custom_preps is not None:
+            maker_parameters["custom_preps"] = self.custom_preps
 
-            # load, read afterwards and 'flag files' to move them
-            MongoDataframeMaker(**maker_parameters).load_mongo()
-            self.reader_class()
-            self.success_flag = True
-
-        except (
-            Exception
-        ) as exception:  # probably some Java error ...      # pylint: disable=W0703
-            logger.info("Error while executing the task ...")
-            logger.info(exception)
+        # load and read afterwards: an error here fails the task, and the files stay for the next run
+        MongoDataframeMaker(**maker_parameters).load_mongo()
+        self.reader_class()
 
     def move_data(self):
         """
