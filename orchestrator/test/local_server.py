@@ -48,7 +48,8 @@ class _Handler(BaseHTTPRequestHandler):
             last = len(server.pages)
             payload = server.pages[page - 1]
             if page < last:
-                base = f"{server.url}/events?per_page={query['per_page'][0]}&page="
+                per_page = query["per_page"][0].replace("\r", "").replace("\n", "")
+                base = f"{server.url}/events?per_page={per_page}&page="
                 links = f'<{base}{page + 1}>; rel="next", <{base}{last}>; rel="last"'
 
         body = json.dumps(payload).encode()
