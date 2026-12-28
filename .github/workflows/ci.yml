@@ -171,7 +171,7 @@ jobs:
 
     - name: Orchestrator tests
       env:
-        TOKEN_GITHUB_API: ${{ github.token }}       # the harvester tests read the public events API
+        TOKEN_GITHUB_API: not-a-token               # the harvester requires one; the tests call no live service
       run: |
         docker run --name biggie_orchestrator-test \
           --env CELERY_BROKER_URL \
