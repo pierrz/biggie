@@ -1,7 +1,7 @@
 # TODO: go through all config parameters to be sure it is all relevant/required
 
-# This version is embedded with Python 3.11
-FROM quay.io/jupyter/pyspark-notebook:spark-3.5.3
+# The same Spark 4.3.0 and Python 3.14 as the cluster
+FROM quay.io/jupyter/pyspark-notebook:2026-12-14@sha256:1f1f3145ecde07d2a17c90a4a09d4b06fcdbc3a010d36ce023582cb0a07815f3
 
 ARG JUPYTER_HASHED_PASSWORD \
     HOST_USER_UID

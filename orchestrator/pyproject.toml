@@ -13,7 +13,7 @@ dependencies = [
     "psycopg2==2.9.13",
     "pydantic-settings==2.16.4",
     "pymongo==4.20.3",
-    "pyspark==3.5.3",
+    "pyspark==4.3.0",
     "requests==2.34.2",
     "setuptools==84.2.1",
     "SQLAlchemy==2.1.10"
