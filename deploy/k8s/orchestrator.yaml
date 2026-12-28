@@ -1,4 +1,5 @@
-# The orchestrator: a Celery worker with its scheduler (beat), which drives the Spark jobs. It listens to nothing: no Service.
+# The orchestrator: a Celery worker with its scheduler (beat), which drives the Spark jobs. No Service, but the pod does listen:
+# the Spark executors call the driver back on its address, and the driver's web page on port 4040 has no login.
 # Every minute it downloads the public GitHub events with your token, loads them into MongoDB, and cleans up.
 apiVersion: apps/v1
 kind: Deployment

@@ -66,6 +66,10 @@ spec:
             - name: mongodb
               containerPort: 27017
           env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
             - name: MONGO_INITDB_ROOT_USERNAME
               value: root
             - name: MONGO_INITDB_ROOT_PASSWORD
@@ -91,7 +95,7 @@ spec:
           # asked on the pod's own address: the temporary server of the first start listens on localhost only
           readinessProbe:
             exec:
-              command: ["sh", "-c", 'mongosh --quiet "mongodb://$(hostname -i):27017" --eval "db.adminCommand({ping: 1})"']
+              command: ["sh", "-c", 'mongosh --quiet "mongodb://$POD_IP:27017" --eval "db.adminCommand({ping: 1})"']
             periodSeconds: 10
             timeoutSeconds: 10
           volumeMounts:

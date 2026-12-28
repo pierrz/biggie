@@ -50,8 +50,8 @@ for as long as it runs: watch the MongoDB volume.
 
 ## Before you expose anything
 
-- **Nothing here has a login**: not the API, not the Spark page. Only the Services inside the namespace exist, and nothing is
-  exposed outside the cluster. Put an authentication in front of anything you publish.
+- **The API and the Spark pages have no login** (master, worker, and the driver inside the orchestrator). MongoDB, PostgreSQL
+  and RabbitMQ have one. Nothing is exposed outside the cluster. Put an authentication in front of anything you publish.
 - **No NetworkPolicy is included**: any pod of the cluster can reach these Services, the Spark master among them, which runs
   what it is given. Add policies if your network plugin enforces them.
 - **Do not use a `mongodb+srv://` address** (the usual form of a hosted MongoDB) with this version: the Spark connector holds
