@@ -11,7 +11,8 @@ What a typo would break without anyone noticing before a cluster does. It checks
   - no image uses ':latest' or has no tag, and no volume is a hostPath,
   - the Secret example holds placeholders only (every value contains CHANGE_ME),
   - the wiring is complete: Service selectors and named ports, ConfigMaps, Secret keys and claims that a pod refers to,
-  - the PostgreSQL init script of the manifests is the one of db/postgres.
+  - the PostgreSQL init script of the manifests is the one of db/postgres,
+  - the Spark master and worker run the image that spark_cluster/Dockerfile builds on.
 
 The rendered file is the output of 'kubectl kustomize'. Needs PyYAML.
 """
@@ -24,6 +25,7 @@ import yaml
 # the last one: the connector holds the Java driver at a version with a known flaw in SRV lookups
 FORBIDDEN = ("tailscale", "ts.net", "traefik", "cert-manager", "mongodb+srv")
 INIT_SCRIPT = Path("db/postgres/init-postgres.sh")
+SPARK_DOCKERFILE = Path("spark_cluster/Dockerfile")
 WORKLOADS = ("Deployment", "StatefulSet")
 EXAMPLE_FILE = "secret.yaml.example"
 
@@ -199,6 +201,22 @@ def check_init_script(docs, errors):
         errors.append(f"the init script of postgres.yaml differs from {INIT_SCRIPT}")
 
 
+def check_spark_image(docs, errors):
+    lines = SPARK_DOCKERFILE.read_text(encoding="utf-8").splitlines()
+    base = [line.split()[1] for line in lines if line.startswith("FROM ")]
+    spark = [
+        d
+        for d in of_kind(docs, "Deployment")
+        if d["metadata"]["name"].startswith("spark-")
+    ]
+    for doc in spark:
+        for container in containers(doc):
+            if [container["image"]] != base:
+                errors.append(
+                    f"Deployment/{doc['metadata']['name']}: the image differs from the one in {SPARK_DOCKERFILE}"
+                )
+
+
 def main(argv):
     if len(argv) != 3:
         sys.exit(__doc__)
@@ -223,6 +241,7 @@ def main(argv):
             check_images_and_volumes(doc, "render", errors)
     check_wiring(docs, example, errors)
     check_init_script(docs, errors)
+    check_spark_image(docs, errors)
 
     kinds = sorted({d["kind"] for d in docs})
     print(
