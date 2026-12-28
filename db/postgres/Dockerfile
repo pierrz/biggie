@@ -1,4 +1,4 @@
-FROM postgres:14.9
+FROM postgres:17.12-bookworm
 
 # TODO: enable file logging (issue with permissions, root always coming back)
 # USER root
@@ -12,10 +12,3 @@ FROM postgres:14.9
 # USER postgres
 # CMD ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
 
-
-# TODO: implement v16.4
-# issues with creating tables (permission denied for schema public)
-# FROM postgres:16.4
-# COPY ./pg_hba.conf /etc/postgresql/pg_hba.conf
-
-# CMD ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]

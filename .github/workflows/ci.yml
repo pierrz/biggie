@@ -120,8 +120,9 @@ jobs:
           --env POSTGRES_DB \
           --env POSTGRES_USER \
           --env POSTGRES_PASSWORD \
-          --env POSTGRES_APP_USER \
-          --env POSTGRES_APP_PASSWORD \
+          --env APP_USER="$POSTGRES_APP_USER" \
+          --env APP_PASSWORD="$POSTGRES_APP_PASSWORD" \
+          --env APP_DB="$DB_NAME" \
           --network="$NETWORK" \
           --volume ./db/postgres/init-postgres.sh:/docker-entrypoint-initdb.d/init-postgres.sh \
           biggie_postgres:latest
