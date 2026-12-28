@@ -25,7 +25,7 @@ import yaml
 FORBIDDEN = ("tailscale", "ts.net", "traefik", "cert-manager", "mongodb+srv")
 INIT_SCRIPT = Path("db/postgres/init-postgres.sh")
 WORKLOADS = ("Deployment", "StatefulSet")
-SECRET_EXAMPLE = "secret.yaml.example"
+EXAMPLE_FILE = "secret.yaml.example"
 
 
 def load(path):
@@ -70,18 +70,19 @@ def check_images_and_volumes(doc, where, errors):
             errors.append(f"{name}: volume {volume['name']} is a hostPath")
 
 
-def check_secret_example(docs, errors):
-    secrets = [d for d in docs if d["kind"] == "Secret"]
-    if len(secrets) != 1:
-        errors.append(f"{SECRET_EXAMPLE}: expected one Secret, found {len(secrets)}")
+def check_placeholders(docs, errors):
+    """The one Secret of the example, which may hold placeholders only. Returns its name and the names of its keys."""
+    examples = [d for d in docs if d["kind"] == "Secret"]
+    if len(examples) != 1:
+        errors.append(f"{EXAMPLE_FILE}: expected one Secret, found {len(examples)}")
         return {}
-    values = secrets[0].get("stringData", {})
-    if secrets[0].get("data"):
-        errors.append(f"{SECRET_EXAMPLE}: use stringData with placeholders, not data")
-    for key, value in values.items():
+    entries = examples[0].get("stringData", {})
+    if examples[0].get("data"):
+        errors.append(f"{EXAMPLE_FILE}: use stringData with placeholders, not data")
+    for key, value in entries.items():
         if "CHANGE_ME" not in str(value):
-            errors.append(f"{SECRET_EXAMPLE}: {key} is not a CHANGE_ME placeholder")
-    return {"name": secrets[0]["metadata"]["name"], "keys": set(values)}
+            errors.append(f"{EXAMPLE_FILE}: {key} is not a CHANGE_ME placeholder")
+    return {"name": examples[0]["metadata"]["name"], "keys": set(entries)}
 
 
 def of_kind(docs, *kinds):
@@ -110,7 +111,7 @@ def check_volumes(doc, name, config_maps, claims, errors):
                 )
 
 
-def check_env(doc, name, config_maps, secret, errors):
+def check_env(doc, name, config_maps, example, errors):
     for container in containers(doc):
         for source in container.get("envFrom", []):
             if (
@@ -126,21 +127,21 @@ def check_env(doc, name, config_maps, secret, errors):
                 )
         for env in container.get("env", []):
             ref = env.get("valueFrom", {})
-            cm_ref, secret_ref = ref.get("configMapKeyRef"), ref.get("secretKeyRef")
+            cm_ref, key_ref = ref.get("configMapKeyRef"), ref.get("secretKeyRef")
             if cm_ref and cm_ref["key"] not in config_maps.get(cm_ref["name"], set()):
                 errors.append(
                     f"{name}: {env['name']} reads {cm_ref['name']}/{cm_ref['key']}, which does not exist"
                 )
-            if secret_ref and (
-                secret_ref["name"] != secret.get("name")
-                or secret_ref["key"] not in secret.get("keys", set())
+            if key_ref and (
+                key_ref["name"] != example.get("name")
+                or key_ref["key"] not in example.get("keys", set())
             ):
                 errors.append(
-                    f"{name}: {env['name']} reads {secret_ref['name']}/{secret_ref['key']}, not in {SECRET_EXAMPLE}"
+                    f"{name}: {env['name']} reads a key that {EXAMPLE_FILE} does not have"
                 )
 
 
-def check_workload(doc, config_maps, claims, secret, errors):
+def check_workload(doc, config_maps, claims, example, errors):
     name = f"{doc['kind']}/{doc['metadata']['name']}"
     labels = doc["spec"]["template"]["metadata"].get("labels", {})
     if any(
@@ -148,7 +149,7 @@ def check_workload(doc, config_maps, claims, secret, errors):
     ):
         errors.append(f"{name}: the selector does not match the labels of its pods")
     check_volumes(doc, name, config_maps, claims, errors)
-    check_env(doc, name, config_maps, secret, errors)
+    check_env(doc, name, config_maps, example, errors)
 
 
 def check_service(service, workloads, errors):
@@ -178,7 +179,7 @@ def check_service(service, workloads, errors):
             )
 
 
-def check_wiring(docs, secret, errors):
+def check_wiring(docs, example, errors):
     config_maps = {
         d["metadata"]["name"]: set(d.get("data", {}))
         for d in of_kind(docs, "ConfigMap")
@@ -186,7 +187,7 @@ def check_wiring(docs, secret, errors):
     claims = {d["metadata"]["name"] for d in of_kind(docs, "PersistentVolumeClaim")}
     workloads = of_kind(docs, *WORKLOADS)
     for doc in workloads:
-        check_workload(doc, config_maps, claims, secret, errors)
+        check_workload(doc, config_maps, claims, example, errors)
     services = of_kind(docs, "Service")
     for service in services:
         check_service(service, workloads, errors)
@@ -215,12 +216,12 @@ def main(argv):
         errors += [f"{path}: contains '{word}'" for word in FORBIDDEN if word in text]
 
     docs = load(rendered)
-    secret = check_secret_example(load(directory / SECRET_EXAMPLE), errors)
+    example = check_placeholders(load(directory / EXAMPLE_FILE), errors)
     for doc in docs:
         if doc["kind"] in WORKLOADS:
             check_resources(doc, "render", errors)
             check_images_and_volumes(doc, "render", errors)
-    check_wiring(docs, secret, errors)
+    check_wiring(docs, example, errors)
     check_init_script(docs, errors)
 
     kinds = sorted({d["kind"] for d in docs})

@@ -25,6 +25,9 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # The Mongo connector with the Java driver it depends on, and the Postgres driver: fetched when the image is
 # built and checked, not from Maven at every start of the application
+# Spark looks its user up by number and does not start without an entry for it: this one lets a container run as 1000
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin biggie
+
 RUN mkdir /opt/spark-jars
 ADD --checksum=sha256:4d86033264c4294e4f9a9794389c0126918c1091cefa4932dafd3ee0a4587dbb --chmod=644 \
     https://repo1.maven.org/maven2/org/mongodb/spark/mongo-spark-connector_2.13/11.2.0/mongo-spark-connector_2.13-11.2.0.jar \

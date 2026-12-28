@@ -149,8 +149,8 @@ jobs:
         for object in statefulset/postgres statefulset/mongo statefulset/rabbitmq \
                       deployment/spark-master deployment/spark-worker deployment/api deployment/orchestrator; do
           echo "::group::$object"
-          kubectl -n biggie logs "$object" --tail=80 || true
-          kubectl -n biggie logs "$object" --tail=40 --previous 2>/dev/null || true
+          kubectl -n biggie logs "$object" --tail=300 || true
+          kubectl -n biggie logs "$object" --tail=300 --previous 2>/dev/null || true
           echo "::endgroup::"
         done
         echo "::group::executors"

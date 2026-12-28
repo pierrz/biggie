@@ -97,6 +97,13 @@ spec:
                   fieldPath: status.podIP
             - name: HOME
               value: /tmp
+          # ready once the worker answers, which it does not if Spark could not start
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "/opt/orchestrator/.venv/bin/celery --app=worker.celery inspect ping --destination celery@$HOSTNAME"]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 30
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
