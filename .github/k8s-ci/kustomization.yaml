@@ -1,0 +1,45 @@
+# What the CI changes in deploy/k8s to run it on a throwaway cluster (.github/workflows/k8s-example.yml):
+#  - the images are the ones built from the pull request
+#  - no scheduler: the job sends its own page of invented events, and nothing calls GitHub
+#  - a smaller Spark executor, for the runner
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../deploy/k8s
+
+images:
+  - name: ghcr.io/pierrz/biggie_api_img
+    newName: biggie_api_img
+    newTag: ci
+  - name: ghcr.io/pierrz/biggie_orchestrator_img
+    newName: biggie_orchestrator_img
+    newTag: ci
+
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: orchestrator
+        namespace: biggie
+      spec:
+        template:
+          spec:
+            containers:
+              - name: orchestrator
+                command:
+                  - /opt/orchestrator/.venv/bin/celery
+                  - --app=worker.celery
+                  - worker
+                  - --concurrency=1
+                  - --loglevel=info
+                  - --queues=data_pipeline
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: biggie-config
+        namespace: biggie
+      data:
+        SPARK_EXECUTOR_MEMORY: 1g
