@@ -1,11 +1,8 @@
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import List, Type
 
 import numpy as np
 import pandas as pd
 import plotly.express as px
-from config import diagrams_dir
 from pydantic import BaseModel
 from pymongo import MongoClient
 from pymongo.command_cursor import CommandCursor
@@ -36,7 +33,7 @@ def validate_data(data: CommandCursor, model: Type[BaseModel]) -> List[BaseModel
     :return: a list of instances of Pydantic models
     """
 
-    valid_data = [model(**doc).dict() for doc in data]
+    valid_data = [model(**doc).model_dump() for doc in data]
     return valid_data
 
 
@@ -64,13 +61,16 @@ def delta_timeline_data(
     return results_df
 
 
-def generate_diagram(results_df: pd.DataFrame, repo_name: str, size: int) -> str:
+def generate_diagram(
+    results_df: pd.DataFrame, repo_name: str, size: int, full_page: bool = True
+) -> str:
     """
     Generate the diagram for the PR deltas timeline
     :param results_df: input dataframe
     :param repo_name: name of the related repository
     :param size: data size
-    :return: path of the generated file
+    :param full_page: a whole HTML page, or only the part to set inside one
+    :return: the diagram as HTML, kept in memory: the file system of the container can be read only
     """
 
     dates = pd.to_datetime(results_df["created_at"]).rename("#PR")
@@ -90,15 +90,4 @@ def generate_diagram(results_df: pd.DataFrame, repo_name: str, size: int) -> str
         title_text += "<br><span style='font-size: .8rem;'>/!\\ the required size is too small (< 2)</span>"
     fig.update_layout(title_text=title_text)
 
-    # html
-    timestamp = datetime.now(timezone.utc).isoformat()
-    normalized_repo_name = repo_name.replace("/", "_-_")
-    filename = f"pr_deltas_timeline_{normalized_repo_name}_{timestamp}.html"
-
-    if not diagrams_dir.exists():
-        Path.mkdir(diagrams_dir, parents=True)
-
-    file_path = Path(diagrams_dir, filename)
-    fig.write_html(file_path)
-
-    return f"{Path(*diagrams_dir.parts[-2:], filename)}"
+    return fig.to_html(full_html=full_page)

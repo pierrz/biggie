@@ -6,9 +6,8 @@ They need Mongo, with no event in it.
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from config import diagrams_dir, main_config
+from config import main_config
 from fastapi.testclient import TestClient
-from pymongo.errors import InvalidOperation
 from src.db.mongo.mongo_db import init_pymongo_client
 
 # invented: GitHub allows no underscore in an account name
@@ -66,15 +65,6 @@ def stored_events(events_collection):
     events_collection.insert_many([dict(document) for document in EVENTS])
 
 
-@pytest.fixture
-def diagrams():
-    """Lets a test write diagrams, and removes them afterwards."""
-    before = set(diagrams_dir.glob("*.html"))
-    yield
-    for path in set(diagrams_dir.glob("*.html")) - before:
-        path.unlink()
-
-
 def get(client: TestClient, route: str, **params):
     return client.get(f"/events/{route}", params=params)
 
@@ -112,6 +102,17 @@ def test_counts_with_a_limit(client, stored_events):
     assert get(client, "counts", limit=1).json() == {
         "repository_list": [{"name": HELLO, "count": 4}]
     }
+
+
+def test_counts_beyond_one_batch_of_mongo(client, events_collection):
+    # Mongo sends 101 results at once: the rest is read with a second request
+    events_collection.insert_many(
+        [event(n, "PullRequestEvent", f"invented_owner/repo{n}", n) for n in range(150)]
+    )
+
+    response = get(client, "counts", limit=150)
+
+    assert len(response.json()["repository_list"]) == 150
 
 
 def test_count(client, stored_events):
@@ -180,12 +181,7 @@ def test_pr_average_delta_ignores_the_storage_order(client, events_collection):
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=InvalidOperation,
-    reason="defect: the route closes the Mongo client, then reads from it",
-)
-def test_timeline(client, stored_events, diagrams):
+def test_timeline(client, stored_events):
     response = get(client, "pr_deltas_timeline", repo_name=HELLO)
 
     assert response.status_code == 200
@@ -200,7 +196,7 @@ def test_dashboard(client, stored_events):
     assert HELLO in response.text and OTHER in response.text
 
 
-def test_details(client, stored_events, diagrams):
+def test_details(client, stored_events):
     response = get(client, "details", repo_name=HELLO)
 
     assert response.status_code == 200

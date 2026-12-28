@@ -50,7 +50,6 @@ class DataDirectories(BaseSettings):
     data_dir_root: Path = Path(os.sep, "opt", ns.data)
     github_in: Path = Path(data_dir_root, ns.github_events, ns.received)
     github_out: Path = Path(data_dir_root, ns.github_events, ns.processed)
-    github_diagrams: Path = Path(data_dir_root, ns.github_events, ns.diagrams)
     batch: Path = Path(data_dir_root, "batch-io")  # test purposes
 
 

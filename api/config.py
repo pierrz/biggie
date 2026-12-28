@@ -2,14 +2,7 @@
 Configuration module
 """
 
-from pathlib import Path
-
 from pydantic_settings import BaseSettings
-from src.commons import names as ns
-
-diagrams_dir = Path(
-    "templates", ns.github_events, ns.diagrams
-)  # github endpoints specific
 
 
 class MainConfig(BaseSettings):

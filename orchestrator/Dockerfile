@@ -1,15 +1,16 @@
-FROM python:3.11.9
+FROM python:3.14.11-trixie
 
 # Java (required for PySpark)
 RUN apt-get clean \
     && apt-get update \
-    && apt-get install -qy openjdk-17-jdk curl
+    && apt-get install -qy openjdk-21-jdk-headless curl
 
 # Environment
-ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+# PYSPARK_PYTHON is the interpreter the Spark workers start: their own python3, of the same minor version
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 \
     PYSPARK_HADOOP_VERSION=3 \
-    PYSPARK_DRIVER_PYTHON=/usr/local/bin/python3.11 \
-    PYSPARK_PYTHON=/usr/local/bin/python3.11 \
+    PYSPARK_DRIVER_PYTHON=/usr/local/bin/python3.14 \
+    PYSPARK_PYTHON=python3 \
     # python environment
     PYTHONFAULTHANDLER=1 \
     PYTHONUNBUFFERED=1 \
@@ -21,6 +22,27 @@ ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
 
 # Install UV
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# The Mongo connector with the Java driver it depends on, and the Postgres driver: fetched when the image is
+# built and checked, not from Maven at every start of the application
+ADD --checksum=sha256:4d86033264c4294e4f9a9794389c0126918c1091cefa4932dafd3ee0a4587dbb --chmod=644 \
+    https://repo1.maven.org/maven2/org/mongodb/spark/mongo-spark-connector_2.13/11.2.0/mongo-spark-connector_2.13-11.2.0.jar \
+    /opt/spark-jars/
+ADD --checksum=sha256:341880078296edd762756440e9d6b1d6d2bf4d6b91975c2638e3da611f28b1c2 --chmod=644 \
+    https://repo1.maven.org/maven2/org/mongodb/mongodb-driver-sync/5.1.4/mongodb-driver-sync-5.1.4.jar \
+    /opt/spark-jars/
+ADD --checksum=sha256:ae3dbfd439d5afe9e0d6abbd61ef27d858ca2d38083bb7361f69e243aff31dec --chmod=644 \
+    https://repo1.maven.org/maven2/org/mongodb/mongodb-driver-core/5.1.4/mongodb-driver-core-5.1.4.jar \
+    /opt/spark-jars/
+ADD --checksum=sha256:bba556a8acd4e87545c1b9a1cb25c12ce9587ed5bf01685f236c5d92abf1e676 --chmod=644 \
+    https://repo1.maven.org/maven2/org/mongodb/bson/5.1.4/bson-5.1.4.jar \
+    /opt/spark-jars/
+ADD --checksum=sha256:698b2b9a10fdd49a3ed99ad2b7bcc8e797639c8c4a5c974de7f6fc8654bda655 --chmod=644 \
+    https://repo1.maven.org/maven2/org/mongodb/bson-record-codec/5.1.4/bson-record-codec-5.1.4.jar \
+    /opt/spark-jars/
+ADD --checksum=sha256:9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881 --chmod=644 \
+    https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar \
+    /opt/spark-jars/
 
 # Copy only requirements to cache them in docker layer
 WORKDIR /opt/orchestrator

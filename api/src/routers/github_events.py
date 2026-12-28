@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from config import main_config
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
 
 # from src import logger
 from src.commons import names as ns
@@ -41,25 +42,22 @@ async def counts(limit: str | int = 50):
     :param limit: size of the response, can be changed with '?limit=<int>' query parameter.
     :return: a json response
     """
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
 
-    type_query = {"type": EventType.PullRequestEvent}
-    count = mongodb.events.count_documents(type_query)
-    if count == 0:
-        mongo_client.close()
-        raise HTTPException(status_code=404, detail="No events data available.")
+        type_query = {"type": EventType.PullRequestEvent}
+        if mongodb.events.count_documents(type_query) == 0:
+            raise HTTPException(status_code=404, detail="No events data available.")
 
-    db_data = mongodb.events.aggregate(
-        [
-            {"$match": {"type": EventType.PullRequestEvent}},
-            {"$sortByCount": "$repo_name"},
-            {"$limit": int(limit)},
-        ]
-    )
-    mongo_client.close()
+        db_data = mongodb.events.aggregate(
+            [
+                {"$match": type_query},
+                {"$sortByCount": "$repo_name"},
+                {"$limit": int(limit)},
+            ]
+        )
+        results_df = dataframe_from_mongo_data(db_data)
 
-    results_df = dataframe_from_mongo_data(db_data)
     return EventPerRepoCountList(
         repository_list=[
             EventPerRepoCount(name=repo["_id"], count=repo["count"])
@@ -75,11 +73,10 @@ async def count(repo_name: str):
     :param repo_name: name of the repository
     :return: a json response
     """
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
-    query = {"repo_name": repo_name, "type": EventType.PullRequestEvent}
-    count = mongodb.events.count_documents(query)
-    mongo_client.close()
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
+        query = {"repo_name": repo_name, "type": EventType.PullRequestEvent}
+        count = mongodb.events.count_documents(query)
 
     if count == 0:
         raise HTTPException(
@@ -99,20 +96,8 @@ async def count_per_type_all(offset: str = "0"):
     :return: a json response
     """
 
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
-
     iso_date_with_delta = datetime.now(timezone.utc) - timedelta(minutes=int(offset))
     offset_query = {"created_at": {"$lte": iso_date_with_delta}}
-
-    # if repo_name is None:
-    count = mongodb.events.count_documents(offset_query)
-    if count == 0:
-        mongo_client.close()
-        raise HTTPException(
-            status_code=404,
-            detail=f"No events retrieved with an offset of {offset} minutes.",
-        )
 
     aggregation_pipeline = [
         {"$match": offset_query},
@@ -124,9 +109,19 @@ async def count_per_type_all(offset: str = "0"):
             }
         },
     ]
-    db_data = mongodb.events.aggregate(aggregation_pipeline)
-    results_df = dataframe_from_mongo_data(db_data)
-    mongo_client.close()
+
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
+
+        # if repo_name is None:
+        if mongodb.events.count_documents(offset_query) == 0:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No events retrieved with an offset of {offset} minutes.",
+            )
+
+        db_data = mongodb.events.aggregate(aggregation_pipeline)
+        results_df = dataframe_from_mongo_data(db_data)
 
     return EventTypeCountList(
         count_per_type=[
@@ -146,15 +141,13 @@ async def count_per_type(repo_name: str, offset: str = "0"):
     :return: a json response
     """
 
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
-
     iso_date_with_delta = datetime.now(timezone.utc) - timedelta(minutes=int(offset))
     offset_query = {"created_at": {"$lte": iso_date_with_delta}}
     query = {"repo_name": repo_name, **offset_query}
-    db_data = mongodb.events.find(query)
-    results_df = dataframe_from_mongo_data(db_data)
-    mongo_client.close()
+
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
+        results_df = dataframe_from_mongo_data(mongodb.events.find(query))
 
     if results_df.shape[0] == 0:
         raise HTTPException(
@@ -185,23 +178,20 @@ async def pr_average_delta(repo_name: str):
     :return: a json response
     """
 
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
     query = {"repo_name": repo_name, "type": EventType.PullRequestEvent}
-    count = mongodb.events.count_documents(query)
-    average_time = None
 
-    if not count > 1:
-        mongo_client.close()
-        raise HTTPException(
-            status_code=404,
-            detail=f"Not enough PullRequestEvent data retrieved for '{repo_name}' (2 PRs minimum).",
-        )
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
 
-    db_data = mongodb.events.find(query)
-    valid_data = validate_data(db_data, model=Event)
+        if not mongodb.events.count_documents(query) > 1:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Not enough PullRequestEvent data retrieved for '{repo_name}' (2 PRs minimum).",
+            )
+
+        valid_data = validate_data(mongodb.events.find(query), model=Event)
+
     results_df = dataframe_from_mongo_data(valid_data, "created_at")
-    mongo_client.close()
 
     deltas = results_df["created_at"].diff().dt.total_seconds()
     average_time = round(
@@ -212,38 +202,29 @@ async def pr_average_delta(repo_name: str):
 
 
 @router.get("/pr_deltas_timeline")
-async def pr_deltas_timeline(request: Request, repo_name: str, size: int = 0):
+async def pr_deltas_timeline(repo_name: str, size: int = 0):
     """
     Plots a diagram showing the time deltas between the last n PRs for that repo.
-    Generates a unique html template for each call, based on repo name and timestamp
     :param repo_name: name of the repository to check
     :param size: how much PR intervals will be displayed (needs to be higher than 2 to generate to enough delta points)
     :return: a json response
     """
 
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
-
     query = {"repo_name": repo_name, "type": EventType.PullRequestEvent}
-    count = mongodb.events.count_documents(query)
-    mongo_client.close()
 
-    if count == 0:
-        raise HTTPException(
-            status_code=404,
-            detail="Not enough data to make a PR timeline:"
-            " 3 PullRequestEvents minimum are required to generate 2 intervals.",
-        )
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
 
-    results_df = delta_timeline_data(mongodb, repo_name, size)
-    diagram_filepath = generate_diagram(results_df, repo_name, size)
+        if mongodb.events.count_documents(query) == 0:
+            raise HTTPException(
+                status_code=404,
+                detail="Not enough data to make a PR timeline:"
+                " 3 PullRequestEvents minimum are required to generate 2 intervals.",
+            )
 
-    return templates.TemplateResponse(
-        diagram_filepath,
-        context={
-            "request": request,
-        },
-    )
+        results_df = delta_timeline_data(mongodb, repo_name, size)
+
+    return HTMLResponse(generate_diagram(results_df, repo_name, size))
 
 
 @router.get("/dashboard")
@@ -253,12 +234,12 @@ async def dashboard(request: Request):
     """
 
     event_counts = await counts()
-    data = [event.dict() for event in event_counts.repository_list]
+    data = [event.model_dump() for event in event_counts.repository_list]
 
     return templates.TemplateResponse(
+        request,
         f"{ns.github_events}/dashboard.html",
         context={
-            "request": request,
             "data": data,
             "title": "Dashboard",
             "table_headers": list(EventPerRepoCount.model_fields),
@@ -273,22 +254,23 @@ async def details(request: Request, repo_name: str):
     Detailed page for each event, with embedded average PR time and diagram
     """
 
-    mongo_client = init_pymongo_client()  # pylint: disable=C0103
-    mongodb = mongo_client[main_config.DB_NAME]
     average_delta = await pr_average_delta(repo_name)
     pr_count = await count(repo_name)
-    results_df = delta_timeline_data(mongodb, repo_name, pr_count.count)
-    diagram_filepath = generate_diagram(results_df, repo_name, pr_count.count)
-    mongo_client.close()
+    with init_pymongo_client() as mongo_client:
+        mongodb = mongo_client[main_config.DB_NAME]
+        results_df = delta_timeline_data(mongodb, repo_name, pr_count.count)
+    diagram_html = generate_diagram(
+        results_df, repo_name, pr_count.count, full_page=False
+    )
 
     return templates.TemplateResponse(
+        request,
         f"{ns.github_events}/details.html",
         context={
-            "request": request,
             "repo_name": repo_name,
             "pr_count": pr_count.count,
             "pr_average_delta": average_delta.pr_average_time_in_seconds,
-            "diagram_filepath": diagram_filepath,
+            "diagram_html": diagram_html,
             "title": "Details",
         },
     )

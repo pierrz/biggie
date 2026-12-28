@@ -4,32 +4,30 @@ version = "0.5.8"
 description = "Biggie. Orchestrator containers (test & prod). Based on Celery"
 authors = ["Pierre-Edouard Barrault"]
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.14,<3.15"
 dependencies = [
-    "aiohttp==3.11.11",
-    "asyncio==3.4.3",
-    "celery==5.4.0",
-    "loguru==0.7.3",
-    "pandas==2.2.3",
-    "psycopg2==2.9.10",
-    "pydantic-settings==2.7.0",
-    "pymongo==4.10.1",
-    "pyspark==3.5.3",
-    "requests==2.32.3",
-    "setuptools==75.6.0",
-    "SQLAlchemy==2.0.36",             # previous version was 1.4.54
-    "typing==3.7.4.3"                  # issues with installing the latest version 3.10.0.0
+    "aiohttp==3.14.5",
+    "celery==5.7.0",
+    "loguru==0.8.0",
+    "pandas==2.3.3",                  # PySpark does not support pandas 3 yet
+    "psycopg2==2.9.13",
+    "pydantic-settings==2.16.4",
+    "pymongo==4.20.3",
+    "pyspark==4.3.0",
+    "requests==2.34.2",
+    "setuptools==84.2.1",
+    "SQLAlchemy==2.1.10"
 ]
 
 [dependency-groups]
 test = [
-    "pytest==8.3.4",
-    "pytest-asyncio==0.25.0",
-    "pytest-cov==6.0.0"
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "pytest-cov==7.1.0"
 ]
 security = [
-    "certifi==2024.12.14",
-    "idna==3.10"
+    "certifi==2026.11.20",
+    "idna==3.22"
 ]
 
 [tool.pytest.ini_options]

@@ -3,14 +3,11 @@ Cleaning task aka deleting all files in the local 'data/processed' directory and
 TODO: ensure all messages actually do not go through the celery built-in logger
 """
 
-import os
 import shutil
-from pathlib import Path
 from typing import List
 
 from config import data_directories
 from src import logger
-from src.commons import names as ns
 from worker import celery
 
 
@@ -29,16 +26,6 @@ def clean_local_files(args: List[int], wait_minutes: int):
         logger.info("Cleaning task initialised ...")
         shutil.rmtree(data_directories.github_out)
         logger.success(f"- {file_count} data files were deleted.")
-
-        templates_dir = data_directories.github_diagrams
-        diag_count = 0
-        if templates_dir.exists():
-            with os.scandir(templates_dir) as it:
-                for entry in it:
-                    if entry.is_file():
-                        os.remove(Path(entry))
-                        diag_count += 1
-            logger.success(f"- {diag_count} HTML {ns.diagrams} were deleted.")
 
     else:
         logger.warning(

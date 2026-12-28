@@ -120,8 +120,9 @@ jobs:
           --env POSTGRES_DB \
           --env POSTGRES_USER \
           --env POSTGRES_PASSWORD \
-          --env POSTGRES_APP_USER \
-          --env POSTGRES_APP_PASSWORD \
+          --env APP_USER="$POSTGRES_APP_USER" \
+          --env APP_PASSWORD="$POSTGRES_APP_PASSWORD" \
+          --env APP_DB="$DB_NAME" \
           --network="$NETWORK" \
           --volume ./db/postgres/init-postgres.sh:/docker-entrypoint-initdb.d/init-postgres.sh \
           biggie_postgres:latest
@@ -131,21 +132,17 @@ jobs:
       run: |
         docker build spark_cluster --tag biggie_spark:latest
         docker run -d --name biggie_spark-master \
-          --env SPARK_MODE=master \
           --publish 7077:7077 \
           --network="$NETWORK" \
           --network-alias spark-master \
           biggie_spark:latest \
-        && docker run -d --name biggie_spark-worker-1 \
-          --env SPARK_MODE=worker \
-          --env SPARK_MASTER_URL \
-          --network="$NETWORK" \
-          biggie_spark:latest \
-        && docker run -d --name biggie_spark-worker-2 \
-          --env SPARK_MODE=worker \
-          --env SPARK_MASTER_URL \
-          --network="$NETWORK" \
-          biggie_spark:latest
+          spark-class org.apache.spark.deploy.master.Master --host spark-master
+        for worker in 1 2; do
+          docker run -d --name "biggie_spark-worker-$worker" \
+            --network="$NETWORK" \
+            biggie_spark:latest \
+            spark-class org.apache.spark.deploy.worker.Worker --work-dir /home/jovyan/spark-work "$SPARK_MASTER_URL"
+        done
 
     # This can be useful to check the DBs after changes in the init scripts or authentication methods
     # - name: Checks
@@ -174,7 +171,7 @@ jobs:
 
     - name: Orchestrator tests
       env:
-        TOKEN_GITHUB_API: ${{ github.token }}       # the harvester tests read the public events API
+        TOKEN_GITHUB_API: not-a-token               # the harvester requires one; the tests call no live service
       run: |
         docker run --name biggie_orchestrator-test \
           --env CELERY_BROKER_URL \
@@ -192,6 +189,15 @@ jobs:
           sh -c "uv sync --only-group test && \
           uv run pytest -vv --asyncio-mode=strict --cov-config=pyproject.toml --cov=. --cov-report=html && \
           mkdir /opt/data/orchestrator_coverage && cp .coverage /opt/data/orchestrator_coverage/.coverage"
+
+    - name: Show the logs of the Spark cluster after a failure
+      if: failure()
+      run: |
+        for name in biggie_spark-master biggie_spark-worker-1 biggie_spark-worker-2; do
+          echo "::group::$name"
+          docker logs --tail 100 "$name" 2>&1 || true
+          echo "::endgroup::"
+        done
 
     - name: Upload coverage reports
       uses: actions/upload-artifact@v4

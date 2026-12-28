@@ -5,7 +5,6 @@ Module dedicated to all (potentially shared) variables used repetedly
 # Logistics
 filepath = "filepath"
 data = "data"
-diagrams = "diagrams"
 schema = "schema"
 mode = "mode"
 github_events = "github_events"

@@ -20,6 +20,9 @@ x-postgres-env: &postgres-env
   POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
   POSTGRES_APP_USER: "${POSTGRES_APP_USER}"
   POSTGRES_APP_PASSWORD: "${POSTGRES_APP_PASSWORD}"
+  APP_USER: "${POSTGRES_APP_USER}"
+  APP_PASSWORD: "${POSTGRES_APP_PASSWORD}"
+  APP_DB: "${DB_NAME}"
 
 x-mongo-env: &mongo-env
   DB_NAME: "${DB_NAME}"
@@ -156,7 +159,6 @@ services:
       - prod_analytics
     volumes:
       - ${LOGS_DIR}/api:/var/log/api/
-      - ${DATA_DIR}/orchestrator/github_events/diagrams:/opt/api/templates/github_events/diagrams
       # Dev speed up (no build)
       # - ./api:/opt/api
       # - ./db/mongo_db.py:/opt/api/src/db/mongo_db.py
@@ -230,15 +232,14 @@ services:
   spark-master:
     container_name: ${COMPOSE_PREFIX}biggie_spark-master
     build: spark_cluster
-    environment:
-      - SPARK_MODE=master
+    command: spark-class org.apache.spark.deploy.master.Master --host spark-master
     depends_on:
       - mongo
       - postgres
     # ports:
     #   - "8080:8080"
     # volumes:
-    #   - ${LOGS_DIR}/spark:/opt/bitnami/spark/logs
+    #   - ${LOGS_DIR}/spark:/usr/local/spark/logs
     profiles:
       - test
       - prod_full
@@ -251,9 +252,7 @@ services:
   spark-worker-1:
     container_name: ${COMPOSE_PREFIX}biggie_spark-worker-1
     build: spark_cluster
-    environment:
-      - SPARK_MODE=worker
-      - SPARK_MASTER_URL=spark://spark-master:7077
+    command: spark-class org.apache.spark.deploy.worker.Worker --work-dir /home/jovyan/spark-work spark://spark-master:7077
     depends_on:
       - spark-master
       - mongo
@@ -261,7 +260,7 @@ services:
     # ports:
     #   - "8091:8081"
     # volumes:
-    #   - ${LOGS_DIR}/spark:/opt/bitnami/spark/logs
+    #   - ${LOGS_DIR}/spark:/usr/local/spark/logs
     profiles:
       - test
       - prod_full
@@ -274,9 +273,7 @@ services:
   spark-worker-2:
     container_name: ${COMPOSE_PREFIX}biggie_spark-worker-2
     build: spark_cluster
-    environment:
-      - SPARK_MODE=worker
-      - SPARK_MASTER_URL=spark://spark-master:7077
+    command: spark-class org.apache.spark.deploy.worker.Worker --work-dir /home/jovyan/spark-work spark://spark-master:7077
     depends_on:
       - spark-master
       - mongo
@@ -284,7 +281,7 @@ services:
     # ports:
     #   - "8092:8081"
     # volumes:
-    #   - ${LOGS_DIR}/spark:/opt/bitnami/spark/logs
+    #   - ${LOGS_DIR}/spark:/usr/local/spark/logs
     profiles:
       - test
       - prod_full
