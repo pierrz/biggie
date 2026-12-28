@@ -5,13 +5,14 @@ Biggie is a tool dedicated to:
 - have it exposed/searchable via a dedicated API
 - investigate it from a Jupyter Lab server
 
-It is a Docker compose setup including:
-- an orchestrator container based on Celery (including Beat) and asyncio
-- a Spark cluster made of a master and 2 workers containers
-- an API endpoints container based on FastAPI
-- 2 containers for MongoDB and PostgreSQL databases
-- 3 containers for Flower, Mongo-Express and DBeaver for monitoring purpose
-- a Jupyter Lab container to play around with all this
+It is made of:
+- an orchestrator based on Celery (including Beat) and asyncio
+- a Spark cluster, a master and its workers
+- API endpoints based on FastAPI
+- MongoDB and PostgreSQL databases, with RabbitMQ as the broker of Celery
+- a Jupyter Lab image to play around with all this
+
+It runs on Kubernetes: see the example in [`deploy/k8s`](deploy/k8s/README.md).
 
 It is currently set up to fetch data from the [GitHub Events API](https://api.github.com/events)
 then stream it into Mongo and have it exposed/analysed via several dedicated APIs.
@@ -22,17 +23,10 @@ The repository itself is based on the ['Papel' repository](https://github.com/pi
 ---
 
 ### Table of Contents
-- [Installation](#installation)
-  - [Environment](#environment)
-  - [Test](#test)
 - [Run](#run)
-  - [Data acquisition](#data-acquisition)
-  - [Data acquisition with monitoring](#data-acquisition-with-monitoring)
-  - [API container with monitoring](#api-container-with-monitoring)
-  - [Acquisition, analytics/API and Jupyter containers with monitoring](#acquisition-analyticsapi-and-jupyter-containers-with-monitoring)
-- [Nginx deployment](#nginx-deployment-only-exposing-the-api-jupyter-and-monitoring-containers)
+- [Test](#test)
+- [Data acquisition](#data-acquisition)
 - [Local URLs](#local-urls)
-- [Default Ports](#default-ports)
 - [Development](#development)
 - [Contribute](#contribute)
 
@@ -41,118 +35,41 @@ The repository itself is based on the ['Papel' repository](https://github.com/pi
 ---
 
 
-### Installation
-
-#### Environment
-You have to create the `.env` environment file and use/create a Github token for enabling the test buid sequence.
-
-[wip] Eventually tweak the schedule parameter for the cleaning task (see **"Data streaming"** section below.).
-
-The [CI pipeline](.github/workflows/ci.yml) needs no repository secret: it makes up the database credentials
-for each run and uses the workflow's own token for the GitHub API. A pull request builds and tests, and pushes
-nothing. A push to `main` also publishes both images to GHCR, tagged with the commit SHA.
-
-**NB**:
-- For all files embedded with secrets, you'll find the `<file>.example` ready to adapt.
-
-<br>
-
-#### Test
-```
-docker compose up api-test orchestrator-test
-OR
-docker compose --profile test up
-```
-
-<br>
-
 ### Run
-#### Data acquisition
-```
-docker compose up orchestrator-prod
-```
-This command will spin up the Orchestrator container and:
 
-  - download all required data and save them as files locally
-  - read these files and load Postgres with relevant data
-  - delete all local files once their data is successfully in Mongo
+Follow [`deploy/k8s/README.md`](deploy/k8s/README.md). It needs a Kubernetes cluster and a GitHub token for the harvester.
 
-These tasks are **scheduled every minute** with a crontab setting,
-and a custom parameter is implemented to separately schedule the cleaning step
-while keeping it in sync with the rest of the chain.
+<br>
+
+### Test
+
+The [CI pipeline](.github/workflows/ci.yml) builds the two images, starts MongoDB, PostgreSQL and a Spark cluster with
+docker, and runs the tests in the images. It needs no repository secret: the database passwords are made up for each run,
+and the tests call no live service. A pull request builds and tests, and pushes nothing. A push to `main` also publishes
+both images to GHCR, tagged with the commit SHA.
+
+A second [workflow](.github/workflows/k8s-example.yml) runs the Kubernetes example on a throwaway cluster.
+
+<br>
+
+### Data acquisition
+
+The orchestrator:
+
+  - downloads the events and saves them as files
+  - reads these files and loads MongoDB through Spark
+  - deletes the processed files once in a while
+
+These tasks are **scheduled every minute** with a crontab setting, and a custom parameter schedules the cleaning step
+separately while keeping it in step with the rest of the chain.
 
 See `kwargs={"wait_minutes": 30}` in the `github_events_stream` schedule in [**`.../tasks/schedules.py`**](orchestrator/src/tasks/schedules.py#L25).
-
-```
-docker compose \
-  -f compose.yaml \
-  --profile prod_acquisition \
-  up
-```
-
-<br>
-
-#### Data acquisition with monitoring
-You can just pass the monitoring configuration to include the pending containers
-with any profile or container command:
-```-f compose.monitoring.yaml```
-
-For Data acquisition, this will spin up both the Mongo-Express and Flower containers
-along the production containers.
-```
-docker compose -f compose.yaml -f compose.monitoring.yaml --profile monitoring up
-docker compose \
-  -f compose.yaml \
-  -f compose.monitoring.yaml \
-  --profile prod_acquisition \
-  up
-```
-
-<br>
-
-#### API container with monitoring
-Just to have the FastAPI container up
-```
-docker compose \
-  -f compose.yaml \
-  -f compose.monitoring.yaml \
-  --profile prod_analytics \
-  up
-```
-
-<br>
-
-#### Acquisition, analytics/API and Jupyter containers with monitoring
-Spin up the whole shewbang with:
-```
-docker compose \
-  -f compose.yaml \
-  -f compose.monitoring.yaml \
-  --profile prod_full \
-  up
-```
-
-<br>
-
-### Nginx deployment (only exposing the API, Jupyter and monitoring containers)
-In this configuration, you need to have the necessary sub-domains setup on your domain provider side.
-You also need:
-- Nginx installed on the host machine
-- a certificate generated by `certbot` without any changes to nginx configuration (see [documentation](https://certbot.eff.org/instructions))
-    ```
-    sudo certbot certonly --nginx    # example command for ubuntu 24
-    ```
-<br>
-
-Then create the required files and change the `volumes` path accordingly in the `compose` files.
-The `nginx` configuration files are:
-
-`nginx/certificate.conf`
-`nginx/containers.conf`
 
 <br>
 
 ### Local URLs
+
+After `kubectl -n biggie port-forward svc/api 8000:8000`:
 
 [API docs](http://localhost:8000/docs)
 
@@ -168,43 +85,17 @@ The `nginx` configuration files are:
 NB: The repository name parameter takes the full repository name
 including the actor name such as `pierrz/biggie`.
 
-Monitoring
-- [Mongo-Express](http://localhost:8081)
-- [Flower](http://localhost:49555)
-- [DBeaver](http://localhost:8978)
-
-<br>
-
-### Default Ports
-For all the services, these are the default ports (backend/UI):
-- Mongo: 27017
-- Postgres: 5432
-- Jupyterlab: 8888
-- FastAPI: 8100
-- Celery: 5678
-- RabbitMQ: 5672/15672
-- Spark
-    - master: 7077/8080
-    - worker: 8081
-- Flower: 5555
-- Mongo-Express: 8081
-- DBeaver: 8978
-
-<br>
-
 ### Development
-If you want to make some changes in this repo while following the same environment tooling,
-you can run the following command from the root directory:
+
+The dependencies are managed with [uv](https://docs.astral.sh/uv/), one project for the development tools at the root and one
+each in `api` and `orchestrator`:
+
 ```
-poetry config virtualenvs.in-project true
-poetry install && poetry shell
-pre-commit install
+uv sync
+uv run pre-commit install
 ```
 
-To change the code of the core containers, you need to `cd` to the related directory
-and either:
-- run `poetry update` to simply install the required dependencies
-- run the previous command to create a dedicated virtualenv
+<br>
 
 ### Contribute
 You can always propose a PR based on a `TODO`, just don't forget to update the release version
