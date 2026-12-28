@@ -33,7 +33,7 @@ def validate_data(data: CommandCursor, model: Type[BaseModel]) -> List[BaseModel
     :return: a list of instances of Pydantic models
     """
 
-    valid_data = [model(**doc).dict() for doc in data]
+    valid_data = [model(**doc).model_dump() for doc in data]
     return valid_data
 
 

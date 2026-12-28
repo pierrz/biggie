@@ -234,12 +234,12 @@ async def dashboard(request: Request):
     """
 
     event_counts = await counts()
-    data = [event.dict() for event in event_counts.repository_list]
+    data = [event.model_dump() for event in event_counts.repository_list]
 
     return templates.TemplateResponse(
+        request,
         f"{ns.github_events}/dashboard.html",
         context={
-            "request": request,
             "data": data,
             "title": "Dashboard",
             "table_headers": list(EventPerRepoCount.model_fields),
@@ -264,9 +264,9 @@ async def details(request: Request, repo_name: str):
     )
 
     return templates.TemplateResponse(
+        request,
         f"{ns.github_events}/details.html",
         context={
-            "request": request,
             "repo_name": repo_name,
             "pr_count": pr_count.count,
             "pr_average_delta": average_delta.pr_average_time_in_seconds,

@@ -5,41 +5,37 @@ package-mode = false
 description = "Biggie. API containers (test & prod). Based on FastAPI"
 authors = ["Pierre-Edouard Barrault"]
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.14,<3.15"
 dependencies = [
-    "fastapi==0.115.6",
-    "httpx==0.28.1",
-    "Jinja2==3.1.5",
-    "loguru==0.7.3",
-    "packaging==24.2",
-    "pandas==2.2.3",
-    "plotly==5.24.1",
+    "fastapi==0.168.0",
+    "httpx2==2.18.1",                   # the test client of Starlette
+    "Jinja2==3.1.6",
+    "loguru==0.8.0",
+    "packaging==26.4",
+    "pandas==2.3.3",                   # PySpark does not support pandas 3 yet
+    "plotly==7.2.0",
     # "psycopg-binary==3.2.1",        # might be necessary with more endpoints/tests
-    "pydantic==2.10.4",
-    "pydantic-settings==2.7.0",
-    "pymongo==4.10.1",
-    "requests==2.32.3",
-    "starlette==0.41.3",
-    "SQLAlchemy==2.0.36",             # previous version was 1.4.54
-    "typing==3.7.4.3",                  # issues with installing the latest version 3.10.0.0
-    "uvicorn==0.34.0",
-    "websockets==14.1"               # might not be required, trying to handle CSP issues with static files
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "pymongo==4.20.3",
+    "requests==2.34.2",
+    "starlette==1.10.0",
+    "SQLAlchemy==2.1.10",
+    "uvicorn==0.56.0",
+    "websockets==17.4"               # might not be required, trying to handle CSP issues with static files
 ]
 
 [dependency-groups]
 test = [
-    "pytest==8.3.4",
-    "pytest-cov==6.0.0"
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0"
 ]
-security = ["idna==3.10"]
+security = ["idna==3.22"]
 
 [tool.pytest.ini_options]
 pythonpath = [ "/opt/api", ]
 filterwarnings = [
-    "error",
-    # two deprecated calls of the routes, to be replaced with the upgrade
-    "ignore::pydantic.warnings.PydanticDeprecatedSince20",       # .dict()
-    "ignore:The `name` is not the first parameter anymore:DeprecationWarning",   # TemplateResponse
+    "error"
 ]
 
 [tool.coverage.run]

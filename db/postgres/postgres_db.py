@@ -4,11 +4,11 @@ All postgres database related code
 
 from config import main_config
 from sqlalchemy import MetaData, create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 HOST_DB = f"{main_config.POSTGRESDB_HOST}/{main_config.DB_NAME}"
-POSTGRES_URI = f"postgresql://{main_config.POSTGRES_APP_USER}:{main_config.POSTGRES_APP_PASSWORD}@{HOST_DB}"
+# the driver is named: SQLAlchemy 2.1 would otherwise load psycopg 3
+POSTGRES_URI = f"postgresql+psycopg2://{main_config.POSTGRES_APP_USER}:{main_config.POSTGRES_APP_PASSWORD}@{HOST_DB}"
 
 pg_engine = create_engine(POSTGRES_URI)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=pg_engine)
