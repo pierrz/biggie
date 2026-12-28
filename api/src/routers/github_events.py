@@ -94,7 +94,7 @@ async def count_per_type_all(offset: str = "0"):
     """
     Return the total number of events grouped by the event type for a given offset.
     The offset determines how much time we want to look back
-    i.e. an offset of 10 means we count only the events which have been created in the last 10 minutes
+    i.e. an offset of 10 means we count only the events which have been created at least 10 minutes ago
     :param offset: offset in minutes
     :return: a json response
     """
@@ -141,7 +141,7 @@ async def count_per_type(repo_name: str, offset: str = "0"):
     """
     Return the total number of events grouped by the event type for a given offset.
     The offset determines how much time we want to look back
-    i.e. an offset of 10 means we count only the events which have been created in the last 10 minutes
+    i.e. an offset of 10 means we count only the events which have been created at least 10 minutes ago
     :param offset: offset in minutes
     :return: a json response
     """
@@ -205,7 +205,7 @@ async def pr_average_delta(repo_name: str):
 
     deltas = results_df["created_at"].diff().dt.total_seconds()
     average_time = round(
-        deltas.drop(index=0).mean(), 3
+        deltas.iloc[1:].mean(), 3  # the oldest event has no interval
     )  # rounded to millisecond floats
 
     return EventAverageTime(pr_average_time_in_seconds=average_time)

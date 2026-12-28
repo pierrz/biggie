@@ -38,11 +38,6 @@ async def test_events_urls_follow_the_last_page(github_feed):
 
 
 @pytest.mark.asyncio
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="defect: only the last character of the last page number is read, so 15 pages count as 5",
-)
 async def test_events_urls_cover_every_page(github_feed):
     """
     The live feed announces 15 pages of 20 events

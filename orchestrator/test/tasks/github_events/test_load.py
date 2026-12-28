@@ -87,21 +87,11 @@ def rejected_file(event_dirs):
     return path
 
 
-def test_rejected_data_stays_for_later(rejected_file, events_collection):
-    try:
+def test_rejected_data_fails_the_task_and_stays_for_later(
+    rejected_file, events_collection
+):
+    with pytest.raises(Exception):
         run_load_events(1)
-    except Exception:  # pylint: disable=W0718
-        pass  # whether the task may fail is the matter of the next test
 
     assert rejected_file.exists()
     assert events_collection.count_documents({"event_id": "900000000003"}) == 0
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,  # "did not raise", and nothing else
-    reason="defect: the Spark error is only logged, and the task reports success",
-)
-def test_the_task_fails_when_nothing_is_written(rejected_file, events_collection):
-    with pytest.raises(Exception):
-        run_load_events(1)
