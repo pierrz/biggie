@@ -142,4 +142,6 @@ pyrightconfig.json
 
 # secrets and configs
 db/postgres/pgadmin_conf/servers.json
-nginx/*.conf
+
+# Kubernetes example: the filled-in copy of deploy/k8s/secret.yaml.example
+deploy/k8s/secret.yaml

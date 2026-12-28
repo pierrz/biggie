@@ -1,0 +1,25 @@
+# Settings that are not secret. Passwords and keys are in secret.yaml.example.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: biggie-config
+  labels:
+    app.kubernetes.io/name: biggie-config
+    app.kubernetes.io/part-of: biggie
+data:
+  # The database of the application, the same name in MongoDB and in PostgreSQL, and its user in both.
+  DB_NAME: biggie
+  APP_USER: biggie_app
+
+  POSTGRESDB_HOST: postgres:5432
+
+  # The results of the tasks travel back through the broker ('rpc'): nothing else to run.
+  # The broker URL holds the RabbitMQ password, so it is in the Secret.
+  CELERY_RESULT_BACKEND: rpc://
+
+  # The API requires both. The second only builds the list of allowed CORS origins, which nothing here uses.
+  API_PORT: "8000"
+  DOCKER_SUBNET_BASE: "172.39.0"
+
+  # Memory of one Spark executor: it has to fit inside SPARK_WORKER_MEMORY (spark.yaml).
+  SPARK_EXECUTOR_MEMORY: 2g

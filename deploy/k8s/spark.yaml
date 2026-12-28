@@ -1,0 +1,157 @@
+# The Spark cluster: a master with its Service 'spark-master' (the name is written in the orchestrator's code) and a worker.
+# The public Jupyter image with Spark, the same as spark_cluster/Dockerfile: Spark 4.3.0 and Python 3.14, which the
+# orchestrator image must match.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-master
+  labels:
+    app.kubernetes.io/name: spark-master
+    app.kubernetes.io/part-of: biggie
+spec:
+  selector:
+    app.kubernetes.io/name: spark-master
+  ports:
+    - name: rpc
+      port: 7077
+      targetPort: rpc
+    # the web UI, without any login: reach it with kubectl port-forward
+    - name: ui
+      port: 8080
+      targetPort: ui
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-master
+  labels:
+    app.kubernetes.io/name: spark-master
+    app.kubernetes.io/part-of: biggie
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-master
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spark-master
+        app.kubernetes.io/part-of: biggie
+    spec:
+      automountServiceAccountToken: false
+      # without this, Kubernetes would set SPARK_MASTER_PORT to the URL of the Service
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 100
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: spark-master
+          image: quay.io/jupyter/pyspark-notebook:2026-12-14@sha256:1f1f3145ecde07d2a17c90a4a09d4b06fcdbc3a010d36ce023582cb0a07815f3
+          imagePullPolicy: IfNotPresent
+          command: ["spark-class", "org.apache.spark.deploy.master.Master", "--port", "7077", "--webui-port", "8080"]
+          ports:
+            - name: rpc
+              containerPort: 7077
+            - name: ui
+              containerPort: 8080
+          env:
+            # the other pods reach a pod by its address, not by its name
+            - name: SPARK_LOCAL_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # the REST submission server, on by default, takes jobs from anyone who reaches its port
+            - name: SPARK_MASTER_OPTS
+              value: -Dspark.master.rest.enabled=false
+            - name: HOME
+              value: /tmp
+          readinessProbe:
+            tcpSocket:
+              port: rpc
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              cpu: 500m
+              memory: 1536Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark-worker
+  labels:
+    app.kubernetes.io/name: spark-worker
+    app.kubernetes.io/part-of: biggie
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: spark-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: spark-worker
+        app.kubernetes.io/part-of: biggie
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 100
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: spark-worker
+          image: quay.io/jupyter/pyspark-notebook:2026-12-14@sha256:1f1f3145ecde07d2a17c90a4a09d4b06fcdbc3a010d36ce023582cb0a07815f3
+          imagePullPolicy: IfNotPresent
+          command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "--work-dir", "/tmp/spark-work", "spark://spark-master:7077"]
+          env:
+            - name: SPARK_LOCAL_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            # what the worker offers to executors: without it, it counts the memory and the CPUs of the whole node
+            - name: SPARK_WORKER_MEMORY
+              value: 2g
+            - name: SPARK_WORKER_CORES
+              value: "2"
+            - name: SPARK_LOCAL_DIRS
+              value: /tmp/spark-local
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              # the worker itself (1g), an executor of 2g with its overhead, and its Python processes
+              memory: 4Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}

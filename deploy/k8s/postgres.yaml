@@ -1,0 +1,152 @@
+# PostgreSQL for biggie: one StatefulSet, one Service called 'postgres'.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: biggie
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+---
+# The same script as db/postgres/init-postgres.sh (the CI checks that they stay the same). The official image runs it
+# once, on an empty data directory.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init-scripts
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: biggie
+data:
+  init-postgres.sh: |
+    #!/bin/sh
+    # Creates the application's role and database. The image runs it once, on an empty data directory.
+    #
+    # From PostgreSQL 15 on, PUBLIC can no longer create in schema public, which belongs to the database owner:
+    # the application role has to own its database, privileges on it are not enough.
+    #
+    # Env: POSTGRES_USER and POSTGRES_DB (the image's own), APP_USER, APP_PASSWORD and APP_DB.
+    set -eu
+
+    psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'EOSQL'
+    -- Read the values from the environment (psql 15+), so the password never appears on a command line.
+    \getenv app_user APP_USER
+    \getenv app_password APP_PASSWORD
+    \getenv app_db APP_DB
+    -- If a statement fails, show neither its text in psql's message nor the statement in the server log:
+    -- the CREATE ROLE below carries the password.
+    \set VERBOSITY terse
+    SET log_min_error_statement = panic;
+
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'app_user', :'app_password')
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') \gexec
+
+    SELECT format('CREATE DATABASE %I OWNER %I', :'app_db', :'app_user')
+     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'app_db') \gexec
+
+    -- Also covers APP_DB = POSTGRES_DB, which the image has already created with POSTGRES_USER as owner.
+    ALTER DATABASE :"app_db" OWNER TO :"app_user";
+    EOSQL
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: biggie
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: biggie
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:17.12-bookworm
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          env:
+            # a sub-directory of the volume: initdb refuses the lost+found of a freshly formatted one
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: POSTGRES_PASSWORD
+            # what the init script creates: the application's role and its database
+            - name: APP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: APP_USER
+            - name: APP_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: DB_NAME
+            - name: APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: POSTGRES_APP_PASSWORD
+          # ready once the final server listens on TCP, which the temporary one of the first start does not
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER"']
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: postgres-init-scripts
+            defaultMode: 0755
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: postgres
+          app.kubernetes.io/part-of: biggie
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
