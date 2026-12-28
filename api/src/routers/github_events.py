@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from config import main_config
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
 
 # from src import logger
 from src.commons import names as ns
@@ -201,10 +202,9 @@ async def pr_average_delta(repo_name: str):
 
 
 @router.get("/pr_deltas_timeline")
-async def pr_deltas_timeline(request: Request, repo_name: str, size: int = 0):
+async def pr_deltas_timeline(repo_name: str, size: int = 0):
     """
     Plots a diagram showing the time deltas between the last n PRs for that repo.
-    Generates a unique html template for each call, based on repo name and timestamp
     :param repo_name: name of the repository to check
     :param size: how much PR intervals will be displayed (needs to be higher than 2 to generate to enough delta points)
     :return: a json response
@@ -224,14 +224,7 @@ async def pr_deltas_timeline(request: Request, repo_name: str, size: int = 0):
 
         results_df = delta_timeline_data(mongodb, repo_name, size)
 
-    diagram_filepath = generate_diagram(results_df, repo_name, size)
-
-    return templates.TemplateResponse(
-        diagram_filepath,
-        context={
-            "request": request,
-        },
-    )
+    return HTMLResponse(generate_diagram(results_df, repo_name, size))
 
 
 @router.get("/dashboard")
@@ -266,7 +259,9 @@ async def details(request: Request, repo_name: str):
     with init_pymongo_client() as mongo_client:
         mongodb = mongo_client[main_config.DB_NAME]
         results_df = delta_timeline_data(mongodb, repo_name, pr_count.count)
-    diagram_filepath = generate_diagram(results_df, repo_name, pr_count.count)
+    diagram_html = generate_diagram(
+        results_df, repo_name, pr_count.count, full_page=False
+    )
 
     return templates.TemplateResponse(
         f"{ns.github_events}/details.html",
@@ -275,7 +270,7 @@ async def details(request: Request, repo_name: str):
             "repo_name": repo_name,
             "pr_count": pr_count.count,
             "pr_average_delta": average_delta.pr_average_time_in_seconds,
-            "diagram_filepath": diagram_filepath,
+            "diagram_html": diagram_html,
             "title": "Details",
         },
     )

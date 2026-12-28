@@ -6,7 +6,7 @@ They need Mongo, with no event in it.
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from config import diagrams_dir, main_config
+from config import main_config
 from fastapi.testclient import TestClient
 from src.db.mongo.mongo_db import init_pymongo_client
 
@@ -63,15 +63,6 @@ def events_collection():
 @pytest.fixture
 def stored_events(events_collection):
     events_collection.insert_many([dict(document) for document in EVENTS])
-
-
-@pytest.fixture
-def diagrams():
-    """Lets a test write diagrams, and removes them afterwards."""
-    before = set(diagrams_dir.glob("*.html"))
-    yield
-    for path in set(diagrams_dir.glob("*.html")) - before:
-        path.unlink()
 
 
 def get(client: TestClient, route: str, **params):
@@ -190,7 +181,7 @@ def test_pr_average_delta_ignores_the_storage_order(client, events_collection):
     }
 
 
-def test_timeline(client, stored_events, diagrams):
+def test_timeline(client, stored_events):
     response = get(client, "pr_deltas_timeline", repo_name=HELLO)
 
     assert response.status_code == 200
@@ -205,7 +196,7 @@ def test_dashboard(client, stored_events):
     assert HELLO in response.text and OTHER in response.text
 
 
-def test_details(client, stored_events, diagrams):
+def test_details(client, stored_events):
     response = get(client, "details", repo_name=HELLO)
 
     assert response.status_code == 200

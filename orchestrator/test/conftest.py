@@ -44,7 +44,7 @@ def github_feed(local_server, monkeypatch):
 @pytest.fixture
 def event_dirs(tmp_path, monkeypatch):
     """The data directories of the Github events tasks, in a temporary folder."""
-    for name in ("github_in", "github_out", "github_diagrams"):
+    for name in ("github_in", "github_out"):
         monkeypatch.setattr(data_directories, name, tmp_path / name)
     return data_directories
 
