@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from config import diagrams_dir, main_config
 from fastapi.testclient import TestClient
-from pymongo.errors import InvalidOperation
 from src.db.mongo.mongo_db import init_pymongo_client
 
 # invented: GitHub allows no underscore in an account name
@@ -114,6 +113,17 @@ def test_counts_with_a_limit(client, stored_events):
     }
 
 
+def test_counts_beyond_one_batch_of_mongo(client, events_collection):
+    # Mongo sends 101 results at once: the rest is read with a second request
+    events_collection.insert_many(
+        [event(n, "PullRequestEvent", f"invented_owner/repo{n}", n) for n in range(150)]
+    )
+
+    response = get(client, "counts", limit=150)
+
+    assert len(response.json()["repository_list"]) == 150
+
+
 def test_count(client, stored_events):
     assert get(client, "count", repo_name=HELLO).json() == {"name": HELLO, "count": 4}
 
@@ -180,11 +190,6 @@ def test_pr_average_delta_ignores_the_storage_order(client, events_collection):
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=InvalidOperation,
-    reason="defect: the route closes the Mongo client, then reads from it",
-)
 def test_timeline(client, stored_events, diagrams):
     response = get(client, "pr_deltas_timeline", repo_name=HELLO)
 
