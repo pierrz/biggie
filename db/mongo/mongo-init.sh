@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "MongoDB initialization from Compose ..."
+echo "MongoDB initialization ..."
 
 mongosh admin -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" <<EOF
 

@@ -1,0 +1,134 @@
+# The orchestrator: a Celery worker with its scheduler (beat), which drives the Spark jobs. No Service, but the pod does listen:
+# the Spark executors call the driver back on its address, and the driver's web page on port 4040 has no login.
+# Every minute it downloads the public GitHub events with your token, loads them into MongoDB, and cleans up.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  labels:
+    app.kubernetes.io/name: orchestrator
+    app.kubernetes.io/part-of: biggie
+spec:
+  replicas: 1
+  # two schedulers would run every task twice
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orchestrator
+        app.kubernetes.io/part-of: biggie
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: orchestrator
+          # tagged in kustomization.yaml
+          image: ghcr.io/pierrz/biggie_orchestrator_img
+          imagePullPolicy: IfNotPresent
+          # one process: the tasks of a chain run one after the other, and share one Spark session
+          command:
+            - /opt/orchestrator/.venv/bin/celery
+            - --app=worker.celery
+            - worker
+            - --beat
+            - --schedule=/tmp/celerybeat-schedule
+            - --concurrency=1
+            - --loglevel=info
+            - --queues=data_pipeline
+          env:
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: DB_NAME
+            - name: POSTGRESDB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: POSTGRESDB_HOST
+            - name: POSTGRES_APP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: APP_USER
+            - name: POSTGRES_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: POSTGRES_APP_PASSWORD
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: MONGODB_URI
+            - name: CELERY_BROKER_URL
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: CELERY_BROKER_URL
+            - name: CELERY_RESULT_BACKEND
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: CELERY_RESULT_BACKEND
+            - name: TOKEN_GITHUB_API
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: TOKEN_GITHUB_API
+            - name: SPARK_EXECUTOR_MEMORY
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: SPARK_EXECUTOR_MEMORY
+            # the Spark workers call the driver back on the pod's address, its name is not resolvable
+            - name: SPARK_LOCAL_HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: HOME
+              value: /tmp
+          # ready once the worker answers, which it does not if Spark could not start
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "/opt/orchestrator/.venv/bin/celery --app=worker.celery inspect ping --destination celery@$HOSTNAME"]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /opt/orchestrator/logs
+            # downloaded events, on their way to MongoDB
+            - name: data
+              mountPath: /opt/data
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 200m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 4Gi
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

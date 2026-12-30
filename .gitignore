@@ -142,4 +142,8 @@ pyrightconfig.json
 
 # secrets and configs
 db/postgres/pgadmin_conf/servers.json
+# no longer used, but an old clone may still hold a filled-in copy with real host names
 nginx/*.conf
+
+# Kubernetes example: the filled-in copy of deploy/k8s/secret.yaml.example
+deploy/k8s/secret.yaml

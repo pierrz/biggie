@@ -1,0 +1,25 @@
+# The biggie example for Kubernetes: kubectl apply -k deploy/k8s   (README.md first: the Secret is applied before this)
+# Render without applying anything: kubectl kustomize deploy/k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: biggie
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - mongo.yaml
+  - rabbitmq.yaml
+  - spark.yaml
+  - api.yaml
+  - orchestrator.yaml
+  # secret.yaml is not listed on purpose: it holds the real values, it is applied by itself and never rendered or committed.
+
+# The two biggie images are tagged with the commit they were built from. To run another one, or to pin a digest, change it
+# here and not in the manifests: kustomize renders name:tag@digest.
+images:
+  - name: ghcr.io/pierrz/biggie_api_img
+    newTag: CHANGE_ME_COMMIT
+  - name: ghcr.io/pierrz/biggie_orchestrator_img
+    newTag: CHANGE_ME_COMMIT

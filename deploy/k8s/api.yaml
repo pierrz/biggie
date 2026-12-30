@@ -1,0 +1,115 @@
+# The API (FastAPI): one Deployment, one Service. It has no login: keep it inside the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/part-of: biggie
+spec:
+  selector:
+    app.kubernetes.io/name: api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/part-of: biggie
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api
+        app.kubernetes.io/part-of: biggie
+    spec:
+      automountServiceAccountToken: false
+      # without this, Kubernetes would set API_PORT to the URL of the Service
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          # tagged in kustomization.yaml
+          image: ghcr.io/pierrz/biggie_api_img
+          imagePullPolicy: IfNotPresent
+          command: ["/opt/api/.venv/bin/uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: API_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: API_PORT
+            - name: DOCKER_SUBNET_BASE
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: DOCKER_SUBNET_BASE
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: DB_NAME
+            - name: POSTGRESDB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: POSTGRESDB_HOST
+            - name: POSTGRES_APP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: biggie-config
+                  key: APP_USER
+            - name: POSTGRES_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: POSTGRES_APP_PASSWORD
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: biggie-secret
+                  key: MONGODB_URI
+          readinessProbe:
+            httpGet:
+              path: /live/dummy
+              port: http
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/api
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

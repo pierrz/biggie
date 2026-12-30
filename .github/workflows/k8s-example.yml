@@ -1,0 +1,158 @@
+# The Kubernetes example of deploy/k8s: does it render, and does it run?
+#  - 'render' needs no cluster: kustomize and a few checks
+#  - 'run' starts a throwaway cluster on the runner, applies the example with the images of the pull request, and sends
+#    one page of invented events through Spark into MongoDB, read back over the API
+# No repository secret: every password is made up for the run.
+
+name: Kubernetes example
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "deploy/k8s/**"
+      - ".github/k8s-ci/**"
+      - ".github/workflows/k8s-example.yml"
+      - ".github/workflows/ci.yml"
+      - "**/Dockerfile"
+      - "scripts/check_k8s_example.py"
+      - "db/postgres/init-postgres.sh"
+
+permissions:
+  contents: read
+
+jobs:
+
+  render:
+
+    name: Render and checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Render deploy/k8s
+      run: kubectl kustomize deploy/k8s > "$RUNNER_TEMP/render.yaml"
+
+    - name: Check the render and the manifests
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install --quiet pyyaml==6.0.3
+        "$RUNNER_TEMP/venv/bin/python" scripts/check_k8s_example.py "$RUNNER_TEMP/render.yaml" deploy/k8s
+
+  run:
+
+    name: Run on a throwaway cluster
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Build the API image (not pushed)
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: api/Dockerfile
+        push: false
+        load: true
+        tags: biggie_api_img:ci
+        cache-from: type=gha,scope=api
+
+    - name: Build the orchestrator image (not pushed)
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: orchestrator/Dockerfile
+        push: false
+        load: true
+        tags: biggie_orchestrator_img:ci
+        cache-from: type=gha,scope=orchestrator
+
+    - name: Start a cluster and give it the two images
+      run: |
+        kind version
+        kind create cluster --wait 120s
+        kind load docker-image biggie_api_img:ci biggie_orchestrator_img:ci
+
+    - name: Apply the example, with made-up passwords
+      run: |
+        kubectl apply -f deploy/k8s/namespace.yaml
+        postgres="$(openssl rand -hex 16)"
+        postgres_app="$(openssl rand -hex 16)"
+        mongo_root="$(openssl rand -hex 16)"
+        mongo_app="$(openssl rand -hex 16)"
+        rabbitmq="$(openssl rand -hex 16)"
+        kubectl -n biggie create secret generic biggie-secret \
+          --from-literal=POSTGRES_PASSWORD="$postgres" \
+          --from-literal=POSTGRES_APP_PASSWORD="$postgres_app" \
+          --from-literal=MONGO_ROOT_PASSWORD="$mongo_root" \
+          --from-literal=MONGO_APP_PASSWORD="$mongo_app" \
+          --from-literal=MONGODB_URI="mongodb://biggie_app:${mongo_app}@mongo:27017/?authSource=biggie" \
+          --from-literal=RABBITMQ_PASSWORD="$rabbitmq" \
+          --from-literal=CELERY_BROKER_URL="amqp://biggie:${rabbitmq}@rabbitmq:5672//" \
+          --from-literal=TOKEN_GITHUB_API=not-a-token
+        kubectl apply -k .github/k8s-ci
+
+    - name: Wait for the pods
+      run: |
+        for object in statefulset/postgres statefulset/mongo statefulset/rabbitmq \
+                      deployment/spark-master deployment/spark-worker deployment/api deployment/orchestrator; do
+          kubectl -n biggie rollout status "$object" --timeout=600s
+        done
+
+    - name: Send one page of invented events through to MongoDB
+      run: |
+        kubectl -n biggie exec -i deploy/orchestrator -- /opt/orchestrator/.venv/bin/python - <<'EOF'
+        import json
+        from pathlib import Path
+        from test.event_samples import raw_event
+
+        received = Path("/opt/data/github_events/received")
+        received.mkdir(parents=True, exist_ok=True)
+        page = [raw_event("900000000001"), raw_event("900000000002")]
+        (received / "page-0.json").write_text(json.dumps(page), encoding="utf8")
+        EOF
+        kubectl -n biggie exec deploy/orchestrator -- /opt/orchestrator/.venv/bin/celery \
+          --app=worker.celery call load-github-events --args='[1]' --queue=data_pipeline
+
+    - name: Read them back over the API
+      run: |
+        repo="invented_owner/invented_repo"
+        ask() { kubectl -n biggie exec deploy/api -- curl -sS "http://localhost:8000/events/$1?repo_name=$repo"; }
+        for _ in $(seq 1 60); do
+          body="$(ask count)"
+          echo "$body"
+          case "$body" in *'"count":2'*) break ;; esac
+          sleep 5
+        done
+        case "$body" in *'"count":2'*) ;; *) echo "the events never arrived"; exit 1 ;; esac
+        # the details page draws the diagram on a read only file system
+        ask details | grep -F "2 PRs with an average interval of 0.0 seconds"
+
+    - name: Show what happened
+      if: failure()
+      run: |
+        kubectl -n biggie get pods -o wide || true
+        kubectl -n biggie get events --sort-by=.lastTimestamp | tail -40 || true
+        for object in statefulset/postgres statefulset/mongo statefulset/rabbitmq \
+                      deployment/spark-master deployment/spark-worker deployment/api deployment/orchestrator; do
+          echo "::group::$object"
+          kubectl -n biggie logs "$object" --tail=300 || true
+          kubectl -n biggie logs "$object" --tail=300 --previous 2>/dev/null || true
+          echo "::endgroup::"
+        done
+        echo "::group::executors"
+        kubectl -n biggie exec deploy/spark-worker -- sh -c 'tail -n 60 /tmp/spark-work/*/*/stderr' || true
+        echo "::endgroup::"

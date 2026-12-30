@@ -29,8 +29,6 @@ RUN if [ $(echo $TEST_MODE | tr -d '\"') = "True" ]; then \
     fi
 
 # Include project files
-# NB: Can be disabled if the "Dev speed up" lines are enabled
-# in the docker-compose volume for api contianers
 COPY ./api ./
 COPY ./db ./src/db/
 COPY ./commons ./src/commons
